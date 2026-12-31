@@ -11,6 +11,8 @@ int main() {
             light[0]=i<3 ? 0.f : float(i*i);
             light[3]=float(i%2);
             light[4]=light[9]=1.f;
+            light[8]=float(i%5)*.7f;
+            light[15]=i%2 ? float(i%7)+.25f : 0.f;
             light[12]=1.f;
         }
         auto base=data.size();
@@ -22,18 +24,28 @@ int main() {
         }
         assert(data[3]==1 && data.size()==base+24*(count-1));
         std::vector<unsigned> visits(count);
+        std::vector<size_t> ancestors;
         auto walk=[&](auto&& self,int link,int depth)->void {
             assert(depth<=10 && link);
             if(link<0) {
                 assert(unsigned(-link)<=count);
                 ++visits[-link-1];
+                auto l=data.data()+4+16*(-link-1);
+                for(auto b:ancestors) {
+                    double r=std::sqrt(double(data[b+9]));
+                    double d=std::abs(double(l[0])-data[b]);
+                    double extent=l[3]>0 ? l[15] : .5*std::hypot(1.+l[8],1.);
+                    assert(d+extent<=r+1e-5*(1+r));
+                }
                 return;
             }
             assert(unsigned(link)<count);
             for(int j=0;j<2;++j) {
                 auto b=base+24*(link-1)+12*j;
                 assert(data[b+3]>0 && data[b+8]>=0);
+                ancestors.push_back(b);
                 self(self,int(data[b+7]),depth+1);
+                ancestors.pop_back();
             }
         };
         walk(walk,1,0);

@@ -755,6 +755,14 @@ inline void buildTree(std::vector<float>& data, unsigned count) {
                 float r2=0;
                 for(unsigned a=0;a<3;++a)r2+=(l[a]-b[a])*(l[a]-b[a]);
                 b[8]=std::max(b[8],r2);
+                // Conservative sphere for arbitrary receiver-facing disks and
+                // skew quads. The sampling score in b[8] is not a bound.
+                float span=std::abs(l[15]);
+                if(l[3]<=0) {
+                    span=.5f*(std::hypot(l[4],l[5],l[6])+std::hypot(l[8],l[9],l[10]));
+                }
+                float extent=std::sqrt(r2)+span;
+                b[9]=std::max(b[9],extent*extent);
             }
         }
         return 1+int((node-base)/24);
@@ -775,7 +783,7 @@ inline std::vector<float> read(std::filesystem::path scene) {
         lights.word(std::getenv("RT_STUDIO_LINEAR")!=nullptr);
         if(breadthFirst()) lights.word(1);
         lights.maxBytes=bytes;
-        auto blob=lights.read(opt,"studio-lights-v1");
+        auto blob=lights.read(opt,"studio-lights-v2");
         if(blob.size()>=20*sizeof(float) && blob.size()%sizeof(float)==0) {
             std::vector<float> cached(blob.size()/sizeof(float));
             std::memcpy(cached.data(),blob.data(),blob.size());

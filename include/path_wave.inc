@@ -122,17 +122,20 @@ uint wfRaySlot(uint size,uint i,uint field) {
     uint fields=(wfFlags()&4u)!=0u ? 2u : 3u;
     return size+start*fields+field*min(width,size-start)+(i-start);
 }
-void wfSaveRay(uint size,uint i,V origin,V d,V beta,float pdf,bool delta) {
+void wfSaveTaggedRay(uint size,uint i,V origin,V d,V beta,float pdf,float tag) {
     wfStore(wfRaySlot(size,i,0u),F(origin,1));
     if((wfFlags()&4u)!=0u) {
         // Throughput is nonnegative. Preserve position and MIS density in FP32.
         V b=min(beta,V(65504,65504,65504));
         wfStore(wfRaySlot(size,i,1u),F(floats(wfOct(d)),floats(wfPack(b.x,b.y)),
-            floats(wfPack(b.z,delta?1.0:0.0)),pdf));
+            floats(wfPack(b.z,tag)),pdf));
     } else {
-        wfStore(wfRaySlot(size,i,1u),F(d,delta?1.0:0.0));
+        wfStore(wfRaySlot(size,i,1u),F(d,tag));
         wfStore(wfRaySlot(size,i,2u),F(beta,pdf));
     }
+}
+void wfSaveRay(uint size,uint i,V origin,V d,V beta,float pdf,bool delta) {
+    wfSaveTaggedRay(size,i,origin,d,beta,pdf,delta ? 1.0 : 0.0);
 }
 F wfDirection(uint size,uint i) {
     F d=wfLoad(wfRaySlot(size,i,1u));
@@ -786,6 +789,37 @@ float wfTreeScore(uint j,uint rootIndex,V p,V n,out float child) {
     float incidence=max(face.w<0.0 ? .05 : .35,dot(n,wi));
     return c.w*projected*incidence/(d2+radius2);
 }
+#ifdef WF_GLASS_BVH
+uint wfLowBit(uint mask) {
+#ifdef WF_DX
+    return uint(firstbitlow(mask));
+#else
+    return uint(findLSB(mask));
+#endif
+}
+// Up to 32 lamps: one bit per internal node, then one per candidate.
+// Keep evaluation in lamp order, including overlapping lights.
+uint wfLampMask(uint root,V p,V dir,uint count) {
+    uint pending=1u, result=0u;
+    while(pending!=0u) {
+        uint node=wfLowBit(pending);
+        pending&=pending-1u;
+        for(uint side=0u;side<2u;++side) {
+            uint addr=root+6u*node+3u*side;
+            V delta=wfLoad(addr).xyz-p;
+            float bound=wfLoad(addr+2u).y;
+            float t=max(0.0,dot(delta,dir));
+            V perp=delta-dir*t;
+            // Fail open with old buffers and near tangencies.
+            if(bound>0.0 && dot(perp,perp)>bound+1e-5*(1.0+dot(delta,delta))) continue;
+            int link=int(wfLoad(addr+1u).w);
+            if(link<0) result|=1u<<uint(-link-1);
+            else if(link>0 && uint(link)<count) pending|=1u<<uint(link-1);
+        }
+    }
+    return result;
+}
+#endif
 V wfMetal(V f0,V view,V lightDir,float alpha,V n) {
     float x=1.0-sqrt(sfClamp(.5+.5*dot(view,lightDir)));
     V white=V(1,1,1);
@@ -2437,7 +2471,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             wfCountRay(size,i,bounce==0u ? V(1,0,0) : V(0,1,0));
             live=wfIntersect(o.xyz,d.xyz,hit,attr,bin);
 #ifdef WF_REFLECT_CLEAR
-            if(studio && bounce>0u && d.w==0.0) {
+            if(studio && bounce>0u && (d.w==0.0 || d.w==2.0)) {
                 for(uint layer=0u;live && bin==3u && layer<8u;++layer) {
 #ifdef WF_DX
                     Material pane=materials[bits(attr.z)];
@@ -3534,6 +3568,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         V ns=dot(axis,d.xyz)<-1e-5 ? axis : n;
                         float eta=dot(hit.xyz,d.xyz)<0.0 ? 1.0/ior : ior;
                         float alphaG=rough*rough;
+#ifdef WF_GLASS_TINT
+                        // A pair of transmitting interfaces applies base color
+                        // once. Reflection and authored volume extinction differ.
+                        bool mappedTint=studio && metal>=0.0 && transmission.y>0.0;
+                        V glassTint=sqrt(clamp(tint,V(0,0,0),V(1,1,1)));
+#endif
 #ifdef WF_GLASS_NEE
                         // Studio lamps have no intersectable geometry. Evaluate
                         // their continuous GGX reflection and transmission here.
@@ -3555,12 +3595,20 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 wi/=dist;
                                 float geom=max(0.0,dot(cross(du,dv),-wi))/(dist*dist);
                                 if(center.w>0.0) {
+#ifdef WF_GLASS_DISK
+                                    float d2=dist*dist;
+                                    float r2=d2+u*flux.w*flux.w;
+                                    if(flux.w>0.0) wi=wfCosine(wi,u*flux.w*flux.w/r2,v);
+                                    geom=dist/(r2*sqrt(r2));
+                                    dist=sqrt(r2);
+#else
                                     float r2=dist*dist+flux.w*flux.w;
                                     float s2=u*flux.w*flux.w/r2;
                                     float cs=sqrt(max(1e-12,1.0-s2));
                                     if(flux.w>0.0) wi=wfCosine(wi,s2,v);
                                     dist/=cs;
                                     geom=1.0/(r2*cs);
+#endif
                                 }
                                 float nv=-dot(ns,d.xyz), nl=dot(ns,wi);
                                 bool refr=nl<0.0;
@@ -3592,6 +3640,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                                         V val=beta*flux.xyz*(float(lamps)*geom*D*G*factor/
                                             (3.14159265*wfNorm*(4.0+pdfRatio)));
+#ifdef WF_GLASS_TINT
+                                        if(mappedTint) val=incoming*(refr ? glassTint : V(1,1,1))*flux.xyz*
+                                            (float(lamps)*geom*D*G*factor/(3.14159265*wfNorm*(4.0+pdfRatio)));
+#endif
                                         float score=signalY(val);
                                         sumScores+=score;
                                         if(score>0.0 && wfRand(rng)*sumScores<score) {
@@ -3632,6 +3684,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         float rs=(eta*ci-ct)/max(1e-8,eta*ci+ct);
                         float rp=(ci-eta*ct)/max(1e-8,ci+eta*ct);
                         bool transmit=ct2>0.0 && wfRand(seed)>=.5*(rs*rs+rp*rp);
+#ifdef WF_GLASS_TINT
+                        if(mappedTint) beta=incoming*(transmit ? glassTint : V(1,1,1));
+#endif
                         nextDir=transmit ? eta*d.xyz+(eta*ci-ct)*g : reflect(d.xyz,g);
                         float side=transmit ? -1.0 : 1.0;
                         float co=side*dot(ns,nextDir);
@@ -3652,7 +3707,15 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 float D=a2/sfSquare(1.0+(a2-1.0)*sfSquare(sfClamp(dot(ns,g))));
                                 float jac=transmit ? ci*ct/max(1e-20,sfSquare(eta*ci-ct)) : .25;
                                 float pdfB=2.0*D*jac*(transmit ? 1.0-fr : fr)/(3.14159265*iv);
+#ifdef WF_GLASS_BVH
+                                bool tree=lamps>1u && lamps<=32u && wfLoad(studioBase).w>0.0;
+                                uint mask=tree ? wfLampMask(studioBase+1u+4u*lamps,p,nextDir,lamps) : 0u;
+                                for(uint idx=0u;tree ? mask!=0u : idx<lamps;++idx) {
+                                    uint k=tree ? wfLowBit(mask) : idx;
+                                    mask&=mask-1u;
+#else
                                 for(uint k=0u;k<lamps;++k) {
+#endif
                                     uint j=studioBase+1u+4u*k;
                                     F pos=wfLoad(j),flux=wfLoad(j+3u);
                                     V delta=pos.xyz-p;
@@ -3663,7 +3726,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         if(r2<=0.0 || z<=0.0 || z*z*(d2+r2)<d2*d2) continue;
                                         dist=d2/z;
                                         scale=1.0/(3.14159265*r2);
+#ifdef WF_GLASS_DISK
+                                        invPdf=sqrt(d2)/(dist*dist*dist*scale);
+#else
                                         invPdf=dist/(sqrt(d2)*(d2+r2)*scale);
+#endif
                                     } else {
                                         V u=wfLoad(j+1u).xyz,v=wfLoad(j+2u).xyz;
                                         V area=cross(u,v);
@@ -3871,8 +3938,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         float share=specular ? 16777215.0 : wfShare(nextSpec,nextResponse);
                         wfStore(addr,F(wfLoad(addr).xyz,share));
                     }
-                    wfSaveRay(size,i,p+offsetNormal*(dot(offsetNormal,nextDir)<0.0 ? -1e-5 : 1e-5),
-                        normalize(nextDir),beta,pdf,kind!=0u);
+                    float rayTag=kind!=0u ? 1.0 : 0.0;
+#ifdef WF_GLASS_PATH_TYPE
+                    // Both delta tags retain the emitter MIS bypass. A glass
+                    // reflection, including TIR, is still a Blender reflection.
+                    if(studio && kind!=0u && dot(offsetNormal,nextDir)>0.0) rayTag=2.0;
+#endif
+                    wfSaveTaggedRay(size,i,p+offsetNormal*(dot(offsetNormal,nextDir)<0.0 ? -1e-5 : 1e-5),
+                        normalize(nextDir),beta,pdf,rayTag);
 #ifdef WF_RECEIVER_GUIDE
                     if(emitterTag>1.0) {
                         uint originSlot=wfRaySlot(size,i,0u);

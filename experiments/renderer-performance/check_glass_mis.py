@@ -24,6 +24,14 @@ def check():
             omega = np.mean(math.pi*r2/(d2+r2)/np.sqrt(1-s*r2/(d2+r2)))
             exact = 2*math.pi*(1-distance/math.sqrt(d2+r2))
             np.testing.assert_allclose(omega, exact, rtol=1e-7)
+            # For uniform area on the same disk, dOmega=cos/t^2 dA.
+            t2 = d2 + u*r2
+            z = d2/np.sqrt(t2)
+            dist = d2/z
+            inv_area_direction_pdf = math.pi*r2*distance/dist**3
+            np.testing.assert_allclose(inv_area_direction_pdf,
+                                       math.pi*r2*np.sqrt(d2/t2)/t2)
+            assert np.all(z*z*(d2+r2) >= d2*d2)
 
     # A skew quad checks the inverse hit without assuming orthogonal axes.
     du, dv = np.array([2., .7, .1]), np.array([.3, -1., .4])

@@ -535,3 +535,83 @@ from the quality run by .00000359 mean absolute linear RGB, peak .04413.
 Medians worsened and energy overshot. Keep disabled on both APIs.
 A single seed does not establish convergence. Issues 138 and sub1 22
 unchanged, sub1 main a2a05462, no upstream revision adopted.
+
+## Glass path tags and lamp intersection bounds
+
+Same Junkshop 17-lamp export, native hair and adaptive suffix profiles
+as the previous MIS run. Release RTX 4070 Ti 621.47. Same 1920x1080
+Filmic view, seed 42, Studio depth 5 versus 256 spp Cycles OptiX depth
+3. Rendered both 12 and 48 spp, no denoising. GPU dispatch/workload
+timings exclude startup, acceleration builds, AOV capture and saving.
+
+Checked the [Cycles 4.3 exporter](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/blender/light.cpp),
+[point shader](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/light/point.h),
+[power normalization](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/scene/light.cpp)
+and [Principled closure](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/svm/closure.h)
+as references. No external code copied. The eight point lamps all had
+soft falloff and radius 1. This selects a receiver-facing disk. For
+normalized power P, radiance is P/(4 pi^2 R^2), matching Studio flux
+P/(4 pi) times 1/(pi R^2). A zero-radius source uses radiant intensity.
+RT_STUDIO_GLASS_DISK samples uniform disk area for rough-glass MIS
+instead of projected solid angle. The inverse directional density
+is pi R^2 d/t^3 for axial distance d and ray distance t. Changing
+density alone does not change the intended radiance. Spherical lamps
+with soft falloff disabled were not tested.
+
+There were no connected Volume inputs on the inspected transmission
+materials. No invented Beer absorption. RT_STUDIO_GLASS_TINT applies
+sqrt(base color) on transmission at each mapped Principled interface
+and unity on reflection. Two transmissions therefore give base color.
+RT_STUDIO_GLASS_PATH_TYPE with RT_STUDIO_REFLECTION_BYPASS distinguishes
+delta reflection (including TIR) from refraction using an existing
+exactly representable ray flag. This restores the reflection-transparent
+branch at a subsequent pane. It retains the previous eight-layer
+bypass limit, shared mapped-glass marker and finite path budget.
+
+RT_STUDIO_GLASS_BVH uses one previously spare float per child in the
+existing light tree, with a new snapshot key. The old importance
+radius did not bound a long skew light. Bound each descendant by its
+center distance plus disk radius or half the sum of both edge lengths.
+Use bit sets for pending nodes and candidate lamps, preserving the order
+of exact tests. Linear fallback outside 2-32 lamps or without a tree.
+Tangency padding is an FP32 precaution, not a formal precision proof.
+C++ tree tests include skew quads and disks with both subtree orders.
+The 12 and 48 spp BVH-only images matched linear search on each API.
+
+| 48 spp configuration | DXR indirect Y | Vulkan indirect Y | DXR / VK linear RMSE |
+|---|---:|---:|---:|
+| MIS |.00564926|.00565218|.037998 / .037996|
+| + BVH |.00564926|.00565218|.037998 / .037996|
+| + uniform disk and tint |.00568752|.00569006|.037912 / .037908|
+| + reflection tag |.00551456|.00551883|.037575 / .037580|
+
+Reference indirect .00536363. The tag accounts for the net reduction.
+Disk and tint together worsened the indirect mean despite a small RMSE
+gain. Direct .043022/.043023 remains below reference .045202.
+Full display MAE went from 6.858/6.858 to 6.833/6.833. At 12 spp the
+linear RMSE changed from .049272/.049204 to .048933/.048860 and display
+MAE from 7.913/7.913 to 7.891/7.890. These comparisons use one seed.
+
+Isolated reflection tags (no disk, tint or BVH change) gave indirect
+.00547577/.00548045, +2.09%/+2.18%. Adopt this only within the existing
+opt-in reflection bypass. Set RT_STUDIO_GLASS_PATH_TYPE=OFF to reproduce
+old behavior. RMSE at 12 spp .048990/.048917, 48 spp .037661/.037666.
+Display MAE 7.895/7.894 and 6.840/6.840. This selection favors indirect
+energy agreement over the small extra RMSE improvement in the full stack.
+
+| Mode | DXR 12 ms | VK 12 ms | DXR 48 ms | VK 48 ms |
+|---|---:|---:|---|---|
+| Linear MIS |101.932|117.930|420.922,375.863,367.118|472.213,420.349,417.730|
+| BVH only |104.310|115.045|370.242,377.297,369.071|424.461,422.617,455.794|
+| BVH + disk + tint |unmeasured|unmeasured|377.049|420.881|
+| All four |104.586|117.323|379.686,379.830,415.536|422.766,420.005,451.204|
+| Selected tags only |108.525|117.277|371.593|410.554|
+
+One capture plus two repeat launches for the three repeated 48 spp
+configurations. Others single observations. DXR BVH median fell 1.50%
+but ranges overlap and 12 spp regressed. VK 48 spp median rose 0.98%.
+No general speedup established. Keep BVH, disk and tint optional.
+Host executables rebuilt with MSBuild, selected variants compiled via
+the generated DXC/glslang commands. Tested tree coverage in default and
+BFS order and scalar glass measures. No full suite. Issues 138 and sub1
+22 unchanged, sub1 a2a05462 not promoted.
