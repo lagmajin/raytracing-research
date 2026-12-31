@@ -21,6 +21,8 @@ def measure(a):
     modes = ['original', 'local'] if a.backend == 'dxr' else ['original', 'wide', 'compact']
     if getattr(a,'gpu_allocations',False):
         modes=['original','gpu-local','gpu-pool','gpu-pack','gpu-release','gpu-all','gpu-lean']
+        if a.backend=='vulkan' and not studio:
+            modes+=['gpu-hot','gpu-ray-hot']
     if getattr(a,'host_packed',False):
         if a.backend!='vulkan' or studio:
             raise ValueError('Host-packed requires a standard Vulkan scene')

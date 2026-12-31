@@ -11,6 +11,16 @@ for name in sys.argv[2:]:
     lean=os.getenv("BENCH_LEAN")=="1"
     if lean:modes=["original","lean"]
     tag="lean" if lean else "memory"
+    if os.getenv('BENCH_HOT')=='1':
+        assert api=='vulkan' and not lean
+        modes=['all','hot','metadata']
+        tag='hot'
+        if os.getenv('HOT_REPEAT')=='1':
+            modes=['all','hot','all','hot']
+            tag='paired'
+        if os.getenv('HOT_RAY')=='1':
+            modes=['all','ray-hot']
+            tag='ray'
     for index,mode in enumerate(modes+modes[::-1]):
         a=SimpleNamespace(scene=scene,build=None,backend=api,guides=None,spp=2,seed=42,depth=3,gpu_memory=mode)
         cmd,env=command(a,film,False)
@@ -29,7 +39,8 @@ for name in sys.argv[2:]:
         frames=list(map(float,series[1].split(',')))
         assert len(frames)==6 and min(frames)>0
         local=int(re.findall(r'studio_budget=complete local=(\d+)',text)[-1])
-        markers=' '.join(re.findall(r'(?:scene_pool|blas_pack|stage_release)=[0-9/]+',text))
+        if mode in ('hot','metadata'):assert 'hot_stream=' in text and f'cold_textures={int(mode=="metadata")}' in text
+        markers=' '.join(re.findall(r'(?:hot_stream|cold_textures|scene_pool|blas_pack|stage_release)=[0-9/]+',text))
         print(json.dumps(dict(scene=scene.stem,api=api,mode=mode,index=index,frames=frames,
               median=statistics.median(frames[1:]),wall=wall,local=local,markers=markers,
               max_error=float(abs(rgb-ref).max()))),flush=True)

@@ -43,7 +43,7 @@ def adapter():
 
 def needs_offline(opts,source):
     """Never let a resident preview silently discard an explicit study."""
-    if opts.get('gpu_memory') in ('pack','release','all','lean'):
+    if opts.get('gpu_memory') in ('pack','release','all','lean','hot','metadata','ray-hot'):
         return True
     profile=opts.get('profile','production')
     if profile not in ('interactive','preview','custom','balanced'):
@@ -201,6 +201,8 @@ def preparation_route(a,studio,history,feedback=None):
             allowed=('local',)
             if a.backend=='vulkan':
                 allowed=('wide','compact') if studio else ('wide','compact','host-packed')
+                if not studio:
+                    allowed+=('gpu-hot','gpu-ray-hot')
             allowed+=('gpu-local','gpu-pool','gpu-pack','gpu-release','gpu-all','gpu-lean')
             if (isinstance(record,dict) and record.get('version')==1 and record.get('key')==path.name
                     and record.get('selected') in allowed):

@@ -560,7 +560,7 @@ struct SamplingOptions {
     unsigned studioSM=0;
     bool studioBallot=false,studioWave=false,studioPartition=false,studioSync=false,studioWide=false;
     bool executableStats=false,probeDeepBeauty=false;
-    bool packedVertices=false, filmPair=false;
+    bool packedVertices=false, filmPair=false, coldTextures=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
     bool minimizeOverlap=false,liveTune=false;
     uint32_t spatialLeaf=0;
@@ -2427,8 +2427,8 @@ private:
         if(sampling_.localScene) {
             Buffer* sources[]={&materialBuffer_,&triangleInfoBuffer_,&textureBuffer_};
             const VkDeviceSize sizes[]={materials.size()*sizeof(GpuMaterial),triangleMetadataBytes_,textureBytes};
-            if(!std::getenv("RT_SCENE_POOL") || !uploads_.pack(physical_,device_,sources,sizes)) {
-                uploads_.promote(physical_,device_,textureBuffer_,textureBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            if(sampling_.coldTextures || !std::getenv("RT_SCENE_POOL") || !uploads_.pack(physical_,device_,sources,sizes)) {
+                if(!sampling_.coldTextures) uploads_.promote(physical_,device_,textureBuffer_,textureBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 uploads_.promote(physical_,device_,materialBuffer_,materials.size()*sizeof(GpuMaterial),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 uploads_.promote(physical_,device_,triangleInfoBuffer_,triangleMetadataBytes_,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
             }
@@ -3471,6 +3471,22 @@ void render(Scene& scene, rt::SceneUpload& upload, std::vector<Vertex> vertices,
     rt::StartupStage stagingStage{"vertex_staging"};
     if (directShadow && vertices.size() > limits.maxStorageBufferRange / sampling.vertexStride())
         throw std::runtime_error("vertex data exceeds Vulkan storage buffer range");
+    // Raster consumes the wide ABI once. Keep that stream host visible and
+    // give the AS builder and repeated wave dispatches only the FP32 ray ABI.
+    Buffer rasterStream;
+    const char* hot=std::getenv("RT_HOT_STREAM");
+    if(hot && sampling.pathWave && sampling.localScene && !sampling.interactive &&
+       !sampling.rayOnly && !sampling.packedVertices && sampling.pathOptions==2u &&
+       !compactTrianglePositions && !sampling.studioClusters && sampling.studio.empty()) {
+        const VkDeviceSize bytes=sizeof(Vertex)*vertices.size();
+        rasterStream=makeBuffer(physical,device,bytes,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true);
+        std::memcpy(rasterStream.mapped,vertices.data(),bytes);
+        sampling.packedVertices=true;
+        sampling.coldTextures=std::strcmp(hot,"metadata")==0;
+        std::cerr<<"hot_stream="<<bytes<<"/"<<sizeof(RayVertex)*vertices.size()
+                 <<" cold_textures="<<sampling.coldTextures<<"\n";
+    }
     StaticUploads geometry;
     VkBufferUsageFlags vertexUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     if (directShadow) vertexUsage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
@@ -3674,7 +3690,7 @@ void render(Scene& scene, rt::SceneUpload& upload, std::vector<Vertex> vertices,
         vkCmdSetViewport(command, 0, 1, &viewport);
         vkCmdSetScissor(command, 0, 1, &scissor);
         const VkDeviceSize vertexOffset = 0;
-        vkCmdBindVertexBuffers(command, 0, 1, &gpu.vertices.buffer, &vertexOffset);
+        vkCmdBindVertexBuffers(command, 0, 1, rasterStream.buffer ? &rasterStream.buffer : &gpu.vertices.buffer, &vertexOffset);
         const CameraPush camera = makeCameraPush(scene, rayPlanePosition);
         vkCmdPushConstants(command, gpu.pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(camera), &camera);

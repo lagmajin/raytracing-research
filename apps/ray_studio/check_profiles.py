@@ -90,6 +90,19 @@ def check():
                 if not offline:
                     _,env=render.command(opts,Path('out.pfm'),False,inline=True)
                     assert ('RT_SCENE_POOL' in env)==(mode=='pool')
+        for m in ('hot','metadata','ray-hot'):
+            opts.gpu_memory=m
+            assert policy.needs_offline(dict(gpu_memory=m),opts.scene)
+            cmd,env=render.command(opts,Path('out.pfm'),False)
+            assert ('--packed-vertices' in cmd)==(m=='ray-hot')
+            assert env.get('RT_HOT_STREAM')==(None if m=='ray-hot' else m)
+            assert '--local-scene' in cmd and 'RT_AS_PACK' in env
+            for opts.backend,studio,inline in [('dxr',False,False),('vulkan',True,False),('vulkan',False,True)]:
+                try:
+                    render.command(opts,Path('out.pfm'),studio,inline=inline)
+                except ValueError:
+                    continue
+                raise AssertionError('incompatible selective placement')
         opts.gpu_memory='auto'
         opts.profile='production'
         for api in ('dxr','vulkan'):
@@ -106,6 +119,11 @@ def check():
             for backend,mode in [('dxr','local'),('vulkan','compact'),('vulkan','wide'),('vulkan','host-packed')]:
                 opts.backend=backend
                 path=key.with_suffix('.prep.json')
+                for memory in ('hot','ray-hot'):
+                    path.write_text(json.dumps(dict(version=1,key=path.name,selected='gpu-'+memory)))
+                    cmd,env=render.command(opts,Path('out.pfm'),False)
+                    assert ('RT_HOT_STREAM' in env)==(backend=='vulkan' and memory=='hot')
+                    assert ('--packed-vertices' in cmd)==(backend=='vulkan' and memory=='ray-hot')
                 path.write_text(json.dumps(dict(version=1,key=path.name,selected='gpu-all')))
                 cmd,env=render.command(opts,Path('out.pfm'),False)
                 assert '--local-scene' in cmd and all(k in env for k in ('RT_SCENE_POOL','RT_AS_PACK','RT_STAGE_RELEASE'))

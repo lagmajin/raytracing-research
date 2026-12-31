@@ -200,10 +200,16 @@ See [selection rules and results](../../docs/studio-memory.md#measured-offline-s
 
 Use Paths > GPU memory or --gpu-memory in tools/render.py. The optional
 --gpu-allocations switch in tools/tune_preparation.py measures seven modes
-per round, replacing that input's preparation history. Balanced applies a
+per round plus two selective layouts on standard Vulkan scenes, replacing that input's preparation history. Balanced applies a
 qualified setting only for matching inputs. Local and pool support live
 sessions. BLAS packing and staging retirement are offline beauty options.
 See [placement, compaction and measured tradeoffs](../../docs/studio-heap.md).
+
+For standard Vulkan beauty, hot keeps the original raster stream on the
+host and places just position, normal and UV in the local ray stream.
+Ray-hot uses the same fields without the raster pass. Keep texture data
+local in both modes. WFL lighting requires the existing Studio path.
+See [selective residency measurements](../../docs/studio-hot.md).
 
 ### Feedback between offline jobs
 

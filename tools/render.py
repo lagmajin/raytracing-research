@@ -172,6 +172,14 @@ def command(a,film,studio,*,inline=False,feedback=None):
         env['RT_FAST_LOAD']='1'
     if policy=='arena':
         env.update(RT_OBJ_BALANCE='1',RT_OBJ_ARENA='1')
+    if memory in ('hot','metadata','ray-hot'):
+        if a.backend!='vulkan' or studio or inline or study or aux or route!='base' or a.guides:
+            raise ValueError('Selective residency requires standard offline Vulkan beauty')
+        if memory=='ray-hot':
+            cmd+=['--direct-mode','full-ray','--ray-only','--packed-vertices']
+        else:
+            env['RT_HOT_STREAM']=memory
+        memory='all'
     if memory!='original':
         if (inline and memory not in ('local','pool')) or a.backend=='cpu' or aux or study or host_packed:
             raise ValueError('GPU memory modes require offline GPU rendering with local scene data')
@@ -212,7 +220,7 @@ def main():
                    help='experimental adaptive local GPU paths, without NTC or Studio glass/indirect filter')
     p.add_argument('--preparation',choices=['auto','original','lean','stream'],default='auto',
                    help='Local GPU scenes: retire AS scratch, optionally submit vertices early on Vulkan')
-    p.add_argument('--gpu-memory',choices=['auto','original','local','pool','pack','release','all','lean'],default='original',
+    p.add_argument('--gpu-memory',choices=['auto','original','local','pool','pack','release','all','lean','hot','metadata','ray-hot'],default='original',
                    help='Offline GPU scene placement, shared heap, BLAS compaction or staging retirement')
     p.add_argument('--scene-memory',choices=['auto','original','local','wide','compact','host-packed'],default='auto',
                    help='Offline GPU scene buffers. Vulkan compact and host-packed use 32-byte ray-only vertices in local and host-visible buffers respectively.')
