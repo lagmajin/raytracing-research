@@ -64,6 +64,18 @@ def check():
         key=Path(tmp)/'test.json'
         opts=SimpleNamespace(scene=Path(tmp)/'unused.rt',backend='vulkan',build=None,
                              profile='balanced',spp=7,depth=3,guides=None,seed=42)
+        for api in ('cpu','dxr','vulkan'):
+            opts.backend=api
+            for inline in (True,False):
+                opts.obj_memory='auto'
+                _,env=render.command(opts,Path('out.pfm'),False,inline=inline)
+                assert env['RT_FAST_LOAD']=='1'
+                assert ('RT_OBJ_ARENA' in env)==(api!='vulkan')
+                assert ('RT_OBJ_BALANCE' in env)==(api!='vulkan')
+                opts.obj_memory='original'
+                _,env=render.command(opts,Path('out.pfm'),False,inline=inline)
+                assert 'RT_OBJ_ARENA' not in env and 'RT_OBJ_BALANCE' not in env
+        del opts.obj_memory
         import json
         with patch.object(policy,'history_file',return_value=key):
             for backend,mode in [('dxr','local'),('vulkan','compact'),('vulkan','wide'),('vulkan','host-packed')]:

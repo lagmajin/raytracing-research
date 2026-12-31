@@ -153,6 +153,14 @@ def command(a,film,studio,*,inline=False,feedback=None):
             env['RT_EARLY_GEOMETRY' if preparation=='stream' else 'RT_PREPARE_VERTICES']='1'
         elif preparation=='stream':
             raise ValueError('Early vertex transfer requires Vulkan')
+    # Both offline renders and the resident viewport use this launcher.
+    policy=getattr(a,'obj_memory','auto')
+    if policy=='auto':
+        policy='original' if aux or study else ('batch' if a.backend=='vulkan' else 'arena')
+    if policy in ('batch','arena'):
+        env['RT_FAST_LOAD']='1'
+    if policy=='arena':
+        env.update(RT_OBJ_BALANCE='1',RT_OBJ_ARENA='1')
     return cmd,env
 
 
@@ -201,6 +209,8 @@ def main():
     p.add_argument('--fov',type=float,default=42)
     p.add_argument('--key',type=float,default=16)
     p.add_argument('--seed',type=int,default=42)
+    p.add_argument('--obj-memory',choices=['auto','original','batch','arena'],default='auto',
+                   help='OBJ loading policy. Original preserves any fast load requested by the selected profile.')
     p.add_argument('--serial-bvh',action='store_true',help='Disable automatic CPU BVH parallel construction')
     p.add_argument('--shadow-aux',choices=['native','fixed','reinsert','dobb','both','morton','ploc','inline','split','inline_split','mini','auto_split','success','adaptive','parallel','bits','prefetch','parallel_scan','deeper'],
                    help='Experimental standard shadow BVH. GPU requires build_aux_frames.py.')
