@@ -258,6 +258,10 @@ def command(a,film,studio,*,inline=False,feedback=None):
         if 'wrap' in material:env['RT_STUDIO_WRAP_ONCE']='1'
         if 'link' in material:env['RT_STUDIO_LINKS']='1'
         if 'depth' in material:env['RT_STUDIO_BOUNCE']='1'
+    if getattr(a,'strand_free',False):
+        for key in ('RT_STUDIO_NATIVE','RT_STUDIO_LOCAL','RT_STUDIO_LUT','RT_STUDIO_NTC',
+                    'RT_FIBER_FOREST','RT_FIBER_LEAF','RT_STUDIO_NORMAL'):
+            env.pop(key,None)
     return cmd,env
 
 
@@ -348,9 +352,10 @@ def main():
     p.add_argument('--spp',type=int,default=12)
     p.add_argument('--depth',type=int,default=4)
     p.add_argument('--ev',type=float,default=0)
+    p.add_argument('--blend-view',type=Path,help='Use a trusted Blender scene for OCIO PNG display, including RGB curves')
     p.add_argument('--cuda-oidn',type=Path,help='OpenImageDenoise.dll for Studio CUDA output')
     p.add_argument('--albedo-guide',action='store_true',help='guide CUDA OIDN through glass')
-    p.add_argument('--size',type=int,nargs=2,default=(960,540))
+    p.add_argument('--size',type=int,nargs=2,help='Blender film gate override, otherwise native. Models default to 960 by 540')
     p.add_argument('--azimuth',type=float,default=20)
     p.add_argument('--elevation',type=float,default=15)
     p.add_argument('--fov',type=float,default=42)
@@ -375,11 +380,21 @@ def main():
     a.output=a.output.resolve()
     if a.build: a.build=a.build.resolve()
     suffix=a.output.suffix.lower()
+    blend=a.scene if a.scene.suffix.lower()=='.blend' else None
+    if blend:
+        if a.backend=='cpu' or a.pipeline=='standard' or a.cuda_oidn:
+            p.error('Direct Blender import requires DXR/Vulkan Studio without CUDA output')
+        if suffix=='.png' and not a.blend_view:
+            a.blend_view=blend
+    elif not a.size:
+        a.size=(960,540)
+    if a.blend_view and (suffix!='.png' or a.cuda_oidn):
+        p.error('--blend-view requires linear rendering followed by PNG export without --cuda-oidn')
     if suffix not in ('.pfm','.png'):
         p.error('expected .pfm or .png output')
     if a.spp<1 or a.depth<1 or not -32<=a.ev<=32 or (suffix=='.pfm' and a.ev):
         p.error('positive spp and depth required. EV in [-32,32] applies only to PNG.')
-    has_lights=a.scene.suffix.lower()==".rt" and a.scene.with_suffix('.wfl').is_file()
+    has_lights=blend is not None or (a.scene.suffix.lower()==".rt" and a.scene.with_suffix('.wfl').is_file())
     studio=a.pipeline=='studio' or (a.pipeline=='auto' and has_lights)
     if studio and (a.backend=='cpu' or not has_lights):
         p.error('Studio requires a .wfl companion and DXR or Vulkan. Select --pipeline standard to ignore .wfl.')
@@ -402,6 +417,12 @@ def main():
     start=time.perf_counter()
     with tempfile.TemporaryDirectory(dir=a.output.parent) as folder:
         from render_import import prepare
+        if blend:
+            from blender_display import export_studio
+            a.scene=Path(folder)/'scene.rt'
+            export_studio(blend,a.scene,a.size)
+            with a.scene.open(encoding='utf8') as f:
+                a.strand_free=not any(line.split()[2:3]==['hair'] for line in f if line.startswith('material '))
         a.scene=prepare(a,Path(folder))
         film=Path(folder)/'frame.pfm'
         if a.cuda_oidn:
@@ -426,7 +447,12 @@ def main():
             return
         render(a,film,studio)
         rgb=read_pfm(film,dtype=np.float32)
-        if suffix=='.png':
+        if a.blend_view:
+            from blender_display import develop
+            image=Path(folder)/'frame.png'
+            develop(a.blend_view,film,image,a.ev)
+            image.replace(a.output)
+        elif suffix=='.png':
             x=np.maximum(rgb,0)*2.**a.ev
             x=x/(1+x)
             srgb=np.where(x<=.0031308,12.92*x,1.055*x**(1/2.4)-.055)

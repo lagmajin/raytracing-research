@@ -114,7 +114,19 @@ def edited(scene, opts, preview=False, dim=None):
             p.unlink(missing_ok=True)
 
 
-def display(rgb, ev=0):
+def display(rgb, ev=0, blend=None):
+    if blend is not None:
+        from blender_display import develop
+        with tempfile.TemporaryDirectory() as folder:
+            linear=Path(folder)/'linear.pfm'
+            png=linear.with_suffix('.png')
+            h,w,_=rgb.shape
+            with linear.open('wb') as f:
+                f.write(f'PF\n{w} {h}\n-1.0\n'.encode('ascii'))
+                np.ascontiguousarray(rgb[::-1],dtype='<f4').tofile(f)
+            develop(blend,linear,png,ev)
+            with Image.open(png) as im:
+                return im.convert('RGB')
     x = np.maximum(rgb,0)*2.**float(ev)
     x = x/(1+x)
     y = np.where(x<=.0031308,12.92*x,1.055*x**(1/2.4)-.055)

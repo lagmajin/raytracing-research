@@ -8,6 +8,11 @@
     "https://github.com/tunabrain/tungsten"
   ],
   "repositories": [
+    {"name":"zeux/meshoptimizer","branch":"master","commit":"f098fa617d9e063e47b1729a05bd15ba6e1db9e7","topics":["src/clusterizer.cpp spatial clustering"]},
+    {"name":"alipbcs/ZetaRay","branch":"master","commit":"6fd82f1e73360aa196e733e91b548bc95e19968a","topics":["Emissive presampled sets and RenderGraph cross-queue waits"]},
+    {"name":"AdamYuan/VkNRC","branch":"master","commit":"d204741a6d55822ce99182d0fba51d9b2ee785af","topics":["nrc_indirect.comp query dispatch and nrc_optimize.comp EMA"]},
+    {"name":"AroundCaliburn/NRCInVulkan","branch":"main","commit":"73c96a421426994cd6e4ac91ff345d101cd06e5a","topics":["NrcRenderer.cpp and docs/nrc-design.md record layout"]},
+    {"name":"NVlabs/tiny-cuda-nn","branch":"master","commit":"3daa6e5b8b8e0fa17971a1a20acfbb3754494b38","topics":["encodings/grid.h per-input maximum level"]},
     {"name": "madmann91/bvh", "branch": "master", "commit": "ad9f7ee3fa54014cef8e789a8d45a3c2e7a117d0", "topics": ["src/bvh/v2/mini_tree_builder.h local mini trees", "src/bvh/v2/reinsertion_optimizer.h parallel proposal selection"]},
     {"name": "NVIDIA/cuBQL", "branch": "main", "commit": "02890f880bf2dadbcd91c4950ff4da1998a79c52", "topics": ["cuBQL/builder/cuda/rebinMortonBuilder.h local Morton rebin"]},
     {"name": "madmann91/bvh", "branch": "v1", "commit": "2fd0db62022993963a7343669275647cb073e19a", "topics": ["include/bvh/locally_ordered_clustering_builder.hpp mutual local clustering"]},

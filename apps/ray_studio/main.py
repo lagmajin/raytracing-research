@@ -451,7 +451,8 @@ class Studio:
         if rgb is self.session.compute or hasattr(rgb,'__cuda_array_interface__'):
             self.frame = rgb
         else:
-            self.frame = engine.display(rgb*.5+.5 if key=='normal' else rgb,self.values['ev'].get())
+            blend=self.source if key=='Beauty' and self.source and self.source.suffix.lower()=='.blend' else None
+            self.frame = engine.display(rgb*.5+.5 if key=='normal' else rgb,self.values['ev'].get(),blend)
         self.redraw()
 
     def redraw(self,event=None):

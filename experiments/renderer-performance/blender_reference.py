@@ -9,8 +9,12 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
 parser.add_argument('--samples',type=int,default=64)
+parser.add_argument('--linear',action='store_true',help='Undenoised scene-linear RGB EXR with full float channels')
+parser.add_argument('--depth',type=int)
 parser.add_argument('--passes',action='store_true',help='raw multilayer EXR for transport comparison')
 args=parser.parse_args()
+if args.linear and (args.passes or args.output.suffix.lower()!='.exr'):
+    parser.error('--linear requires a single-layer EXR output')
 if args.passes and args.output.suffix.lower()!='.exr':
     parser.error('--passes requires an EXR output')
 if args.samples<1:
@@ -31,12 +35,22 @@ s.cycles.samples=args.samples
 s.cycles.use_adaptive_sampling=False
 s.cycles.use_denoising=True
 s.cycles.denoiser='OPTIX'
+if args.depth is not None:
+    s.cycles.max_bounces=args.depth
 s.render.resolution_x=1920
 s.render.resolution_y=1080
 s.render.resolution_percentage=100
+s.render.pixel_aspect_x=s.render.pixel_aspect_y=1
 s.render.use_border=False
 s.render.image_settings.file_format='PNG'
 s.render.image_settings.color_mode='RGB'
+if args.linear:
+    s.cycles.use_denoising=False
+    s.render.use_compositing=False
+    s.render.use_sequencer=False
+    s.render.image_settings.file_format='OPEN_EXR'
+    s.render.image_settings.color_depth='32'
+    s.render.image_settings.color_mode='RGB'
 if args.passes:
     s.cycles.use_denoising=False
     s.cycles.max_bounces=4

@@ -1,5 +1,7 @@
 # Ray Studio
 
+[Blender camera and OCIO output, including the Junkshop comparison](../../docs/studio-blender-view.md)
+
 Run from the repository root with Python 3 and Tk. Build rt_render (CPU), rt_dxr
 (DXR) or rt_nri_vk_gbuffer_probe and its NRI shaders (Vulkan) first.
 

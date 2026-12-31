@@ -1831,7 +1831,9 @@ private:
         vertexBufferBytes_ = VkDeviceSize(vertices.size()) * sampling_.vertexStride();
         if (sampling_.envImportance && scene.envPixels.empty())
             throw std::runtime_error("--env-importance requires a latitude-longitude envmap");
-        if (scene.lights.empty() && !scene.hasEnv())
+        // WFL point and area emitters live outside the legacy light array.
+        const bool studioLights = sampling_.pathWave && !sampling_.studio.empty() && sampling_.studio[0] > 0;
+        if (scene.lights.empty() && !scene.hasEnv() && !studioLights)
             throw std::runtime_error("direct-shadow probe requires at least one area light or an environment");
         const bool specular = std::any_of(scene.primitives.begin(), scene.primitives.end(), [&](const Primitive& p) {
             const Kind kind = scene.materials[p.material].kind;

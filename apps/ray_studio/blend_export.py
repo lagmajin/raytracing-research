@@ -8,6 +8,7 @@ import bpy
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'experiments/renderer-performance'))
 from blender_surface import surface, scalar, albedo, source
 from studio_hair import export_hair
+from blender_view import film_gate
 from mathutils import Vector
 
 
@@ -105,14 +106,11 @@ def export(input_path,dest):
     cam = s.camera
     if not cam or cam.data.type!='PERSP':
         raise ValueError('A perspective camera is required')
-    scale = s.render.resolution_percentage/100
-    w,h = [max(1,int(v*scale)) for v in (s.render.resolution_x,s.render.resolution_y)]
+    w,h,fov = film_gate(s)
     m = cam.matrix_world
     eye = m.translation
     target = m @ Vector((0,0,-1))
     up = m.to_3x3() @ Vector((0,1,0))
-    corners = cam.data.view_frame(scene=s)
-    fov = math.degrees(2*math.atan(abs(corners[0].x/corners[0].z)))
     rows = [f'size {w} {h}',f'camera {vec(eye)} {vec(target)} {vec(up)} {fov}']
     if s.world:
         color = Vector(s.world.color)

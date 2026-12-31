@@ -1,8 +1,10 @@
 """Classroom geometry workload with optional authored textures and proxy lighting."""
 from contextlib import ExitStack
 import argparse
+import sys
 from pathlib import Path
 import math
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 from blender_surface import surface, coating, source, albedo
 import numpy as np
 import bpy
@@ -11,6 +13,7 @@ from mathutils import Vector, Matrix, Euler
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
+parser.add_argument('--film-size',type=int,nargs=2,help='Override native Studio film gate with square-pixel width height')
 parser.add_argument('--studio-detail',action='append',default=[],metavar='MATERIAL',
                     help='preserve 2048 square texture detail for a named Studio material')
 parser.add_argument('--studio-hair',action='store_true',help='include evaluated hair in --studio')
@@ -33,7 +36,7 @@ parser.add_argument('--warm-room',action='store_true',help='warm daylight transp
 parser.add_argument('--photographic',action='store_true',help='Classroom sun, aperture and coated wood')
 parser.add_argument('--classroom-fixtures',action='store_true',
                     help='Classroom with render-level shades, original point lights, openings and Cycles nodes')
-args=parser.parse_args()
+args=parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else None)
 if args.classroom_fixtures:
     if args.studio:
         parser.error('Classroom and Studio require different scene formats')
@@ -175,8 +178,10 @@ with ExitStack() as stack:
         maps={}
         mappings={}
         offset=0
-    print('size 1920 1080',file=out)
-    print('camera',xyz(eye),xyz(target),xyz(up),math.degrees(cam.data.angle_x),file=out)
+    from blender_view import film_gate
+    width,height,fov=film_gate(s,args.film_size or (None if args.studio else (1920,1080)))
+    print('size',width,height,file=out)
+    print('camera',xyz(eye),xyz(target),xyz(up),fov,file=out)
     print('material fallback diffuse .5 .5 .5',file=out)
     if args.photographic:
         dof=cam.data.dof
@@ -238,7 +243,8 @@ with ExitStack() as stack:
         print('material daylight light 6.5 6.5 7.2',file=out)
         print('material chalklight light 4.5 4.2 3.6',file=out)
     if args.studio:
-        print('env 0.002 0.003 0.006',file=out)
+        from blender_view import background
+        print('env',*background(s),file=out)
         studio_lights(s,cam,bpy.context.evaluated_depsgraph_get(),args.output.with_suffix('.wfl'))
     elif args.nodes and not args.classroom:
         # Non-node rectangular area emitters. Blender local -Z is the front.
@@ -295,7 +301,7 @@ with ExitStack() as stack:
                     print('quad daylight',lo.x,hi.y if right else lo.y,lo.z,
                           0,(lo.y-hi.y if right else hi.y-lo.y),0,0,0,hi.z-lo.z,file=out)
                 continue
-        if any(slot.name=='ceillingLamp_light' for slot in obj.material_slots) and verts:
+        if not args.studio and any(slot.name=='ceillingLamp_light' for slot in obj.material_slots) and verts:
             center=sum(verts,Vector())/len(verts)
             side=.19 if args.classroom else .32
             corner=Vector((center.x-side/2,center.y+side/2,min(p.z for p in verts)-.002))
@@ -307,7 +313,7 @@ with ExitStack() as stack:
                 slots.append('fallback')
                 continue
             color=tuple(min(.95,max(.01,v)) for v in m.diffuse_color[:3])
-            if m.name=='blackBoard':
+            if not args.studio and m.name=='blackBoard':
                 color=(.045,.052,.047)
             if args.nodes and m.node_tree and (not args.cycles_room or m.name in
                     ('frostedGlass','woodFloor','paintedBlind','schoolDesk_metal','schoolDesk_plastic',
