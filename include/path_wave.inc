@@ -784,14 +784,21 @@ float wfTreeScore(uint j,uint rootIndex,V p,V n,out float child) {
     float incidence=max(face.w<0.0 ? .05 : .35,dot(n,wi));
     return c.w*projected*incidence/(d2+radius2);
 }
-V wfMetal(V f0,V view,V lightDir,float alpha) {
+V wfMetal(V f0,V view,V lightDir,float alpha,V n) {
     float x=1.0-sqrt(sfClamp(.5+.5*dot(view,lightDir)));
     V white=V(1,1,1);
     V fresnel=f0+(white-f0)*(x*x*x*x*x);
     // Approximate repeated microfacet reflections by a geometric series.
-    // A heuristic fit to loss, not a measured GGX energy LUT.
+    // Directional escape fit to separable Smith GGX (ggx_escape.py).
+    float a=alpha;
+    float t=a/max(1e-6,a+sfClamp(dot(n,view)));
+    // At alpha=1, E=2*(1-ln 2)/(1+N.V) exactly.
+    float loss=a-.61370564*t+(1.0-a)*(
+        a*(-1.69171831+a*(1.54320451-.24112296*a))+
+        t*(1.11897693+a*(2.22616831-1.28336612*a)
+           +t*(-.61022515-.77486266*a+.15568469*t)));
     V mean=f0+(white-f0)/21.0;
-    return fresnel/(white-mean*(.45*alpha));
+    return fresnel/(white-mean*clamp(loss,0.0,.70));
 }
 V wfCosine(V n,float a,float b) {
     V u=normalize(cross(n,abs(n.z)<0.99 ? V(0,0,1) : V(0,1,0)));
@@ -1858,6 +1865,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     uint slot=wfHistory(size,i)+(1u+k)*size;
                     wfStore(slot,wfLoad(slot)*factor);
                 }
+                // The last three alpha lanes hold indirect textured emission.
+                // Direct alpha was scaled above. Leave both guide RGBs untouched.
+                for(uint k=2u;k<=3u;++k) {
+                    uint slot=wfHistory(size,i)+(wfLayerCount(size)+k)*size;
+                    F data=wfLoad(slot);
+                    data.w*=factor;
+                    wfStore(slot,data);
+                }
 #endif
                 wfStore(i,resolved);
             }
@@ -2783,7 +2798,21 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     }
                 }
             }
-            if(studio && max(glow.x,max(glow.y,glow.z))>0.0) wfAdd(size,i,beta*glow/wfNorm,bounce,0.0);
+            if(studio && max(glow.x,max(glow.y,glow.z))>0.0) {
+                V emitted=beta*glow/wfNorm;
+                wfAdd(size,i,emitted,bounce,0.0);
+#ifdef WF_LIGHT_LAYERS
+                // A first continuation landing on emission is direct light.
+                if(bounce>=2u) {
+                    uint slot=wfHistory(size,i)+(wfLayerCount(size)+1u)*size;
+                    for(uint k=0u;k<3u;++k) {
+                        F data=wfLoad(slot+k*size);
+                        data.w+=emitted[k];
+                        wfStore(slot+k*size,data);
+                    }
+                }
+#endif
+            }
             beta*=dielectricWeight;
             if(skin>0.0 && wfRand(seed)<skin) {
                 // Local diffusion approximation: reconnect to the same material
@@ -2855,7 +2884,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         // Separate diagnostic: proposed, below-horizon, valid.
                         if(!last && (wfResearch()&8192u)!=0u && !studioStats() && (options&32768u)!=0u)
                             wfAcc(wfHistory(size,i),nl>0.0 ? V(1,0,1) : V(1,1,0));
-                        if(metal>=0.0) beta=incoming*wfMetal(tint,-d.xyz,nextDir,rough);
+                        if(metal>=0.0) beta=incoming*wfMetal(tint,-d.xyz,nextDir,rough,n);
                         beta*=areaRatio*2.0*nl/(nl+sqrt(rough*rough+(1.0-rough*rough)*nl*nl));
                     } else if(finish==1u && (wfFlags()&8u)!=0u) {
                         nextDir=a<guide ? wfCoatSample(n,axis,-d.xyz,wfCoatAlpha(tint,rough),a/guide,b)
@@ -3222,13 +3251,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             // explicit Studio light. Only continuation needs a lobe draw.
                             if(interfaceF>0.0 && studio) {
                                 V f0=V(transmission.x,transmission.x,transmission.x);
-                                V fresnel=wfMetal(f0,-d.xyz,dir,rough);
+                                V fresnel=wfMetal(f0,-d.xyz,dir,rough,n);
                                 V unusedSpec;
                                 directSpec=wfResponse(fresnel,n,axis,-d.xyz,dir,3u,rough,transmission,studioBase,unusedSpec);
                                 response=(baseTint*(1.0-interfaceF)+directSpec)/dielectricWeight;
                                 directSpec/=dielectricWeight;
                             } else {
-                                V reflectance=metal>=0.0 && finish==3u ? wfMetal(tint,-d.xyz,dir,rough) : tint;
+                                V reflectance=metal>=0.0 && finish==3u ? wfMetal(tint,-d.xyz,dir,rough,n) : tint;
                                 if(finish==4u) reflectance=dot(n,dir)<0.0 ? transmission : reflectance+.075*transmission*(1.0-reflectance);
                                 response=wfResponse(reflectance,n,axis,-d.xyz,dir,finish,rough,transmission,studioBase,directSpec);
                             }

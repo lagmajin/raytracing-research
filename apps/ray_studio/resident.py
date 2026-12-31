@@ -303,7 +303,12 @@ def transport(scene,folder,opts,spp,*,guides=False):
         layers['normal'] = stack[-1,:,:,:3].copy()
         layers['aov_direct'] = stack[count,:,:,:3].copy()
         layers['aov_bounced'] = summed-layers['aov_direct']
+        # Diagnostic subset of remainder. Never sum it into the Light Mix twice.
+        layers['indirect_emission'] = np.moveaxis(stack[-3:,:,:,3],0,-1).copy()
         layers['remainder'] = layers['Beauty']-summed
+        # Transport partition independent of the explicit-light mix partition.
+        layers['transport_indirect'] = layers['aov_bounced']+layers['indirect_emission']
+        layers['transport_other'] = layers['remainder']-layers['indirect_emission']
         return layers
     for path in sorted(folder.glob('transport.pfm.*.pfm')):
         source,lobe = path.name[len('transport.pfm.'):-4].split('.')

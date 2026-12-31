@@ -29,6 +29,8 @@ def cycles(file, layer):
 def studio(root, api, args):
     folder = root / api
     keys = ('Beauty', 'aov_direct', 'aov_bounced', 'remainder')
+    if args.include_indirect_emission:
+        keys = ('Beauty', 'aov_direct', 'transport_indirect', 'transport_other')
     if args.scene:
         repo = Path(__file__).resolve().parents[2]
         sys.path[:0] = [str(repo / 'apps/ray_studio'), str(repo / 'tools')]
@@ -50,6 +52,8 @@ def main():
     parser.add_argument('--scene', type=Path, help='capture fresh layers from native .rt')
     parser.add_argument('--depth', type=int, default=4)
     parser.add_argument('--spp', type=int, default=12)
+    parser.add_argument('--include-indirect-emission', action='store_true',
+                        help='Report textured emission after two or more scatters in indirect instead of other')
     args = parser.parse_args()
     ref = cycles(OpenEXR.File(str(args.reference)), args.layer)
     results = {}
