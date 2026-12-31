@@ -1740,7 +1740,7 @@ int main(int argc,char** argv) {
             while(hairBase && scene.materials[quads[hairBase-1].material].strand) --hairBase;
             if(!hairBase || hairBase>=0xffffffu || hairBase==quads.size())
                 throw std::runtime_error("expected native hair suffix");
-            if(wave_studio::fiberForest()) wave_studio::splitFibers(quads.begin()+hairBase,quads.end(),
+            if(wave_studio::sortFibers()) wave_studio::splitFibers(quads.begin()+hairBase,quads.end(),
                 [](const GQuad& f,int k){return double(f.p[k])+.5*f.v[k];});
             const bool cachedAxis=wave_studio::fastFiber();
             const bool cacheRadius=std::getenv("RT_STUDIO_FIBER")!=nullptr;
@@ -3014,7 +3014,7 @@ int main(int argc,char** argv) {
             if(j==1 && localStudy.rows!=8) key="s"+std::to_string(localStudy.rows);
             if(localStudy.route>=19) {
                 if(j==1) key="a"+std::to_string(localStudy.route);
-                else if(localStudy.route==21 || localStudy.route==22 || localStudy.route==24 || localStudy.route==27 || localStudy.route==28 || localStudy.route==30 || localStudy.route==34) key="1";
+                else if(localStudy.route==21 || localStudy.route==22 || localStudy.route==24 || localStudy.route==27 || localStudy.route==28 || localStudy.route==30 || localStudy.route==34 || localStudy.route==35) key="1";
             }
             auto code=loadComputeBinary(pathPrefix+(j==0 ? lanePrefix : "")+key);
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};

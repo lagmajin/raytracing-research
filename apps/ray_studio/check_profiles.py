@@ -133,7 +133,7 @@ def check():
             opts.fiber_shadow='auto'
             cmd,env=render.command(opts,Path('out.pfm'),True)
             assert env['RT_STUDIO_LOCAL']==('stable' if api=='dxr' else '128')
-            for option in ('transmit','knots','light','tau16','tau10','tau16-light','tau-safe','shared-dsm','bundle','pixel','stable','bundle-stable','axis','axis-stable','direct-cell'):
+            for option in ('transmit','knots','light','tau16','tau10','tau16-light','tau-safe','shared-dsm','bundle','pixel','stable','bundle-stable','axis','axis-stable','direct-cell','optical'):
                 opts.fiber_shadow=option
                 cmd,env=render.command(opts,Path('out.pfm'),True)
                 assert env['RT_STUDIO_LOCAL']==option
@@ -143,6 +143,11 @@ def check():
                     except ValueError:
                         continue
                     raise AssertionError('unsupported hair experiment')
+            for layout in ('contiguous','spatial'):
+                opts.fiber_blas=layout
+                _,env=render.command(opts,Path('out.pfm'),True)
+                assert env['RT_FIBER_FOREST']==layout
+            del opts.fiber_blas
             del opts.fiber_shadow
         opts.profile='balanced'
         del opts.gpu_memory

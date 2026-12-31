@@ -950,7 +950,22 @@ V wfFiberWeight(float threshold,float commonT,V product) {
     if(threshold<0.0 || commonT<=0.0 || product.x==1.0) return product;
     return V(1,1,1)*wfFiberScale(commonT);
 }
+// Q8.23 optical depth. Both operands <= 150 * 2^23, so addition cannot wrap.
+// Saturating nonnegative integer sums commute for a fixed set of candidates.
+U wfOpticalAdd(U tau,V t) {
+    V depth=-log2(max(t,V(1e-37,1e-37,1e-37)));
+    depth=V(t.x>0.0 ? depth.x : 150.0,t.y>0.0 ? depth.y : 150.0,t.z>0.0 ? depth.z : 150.0);
+    return min(tau+U(round(depth*8388608.0),0u),U(1258291200u,1258291200u,1258291200u,0u));
+}
+V wfOpticalResult(U tau,float commonT) {
+    if(commonT<=0.0) return exp2(V(tau.xyz)*(-1.0/8388608.0));
+    // Preserve the original FP32 product for uniform media.
+    float tr=1.0;
+    for(uint j=0u;j<tau.w;++j) tr*=commonT;
+    return V(tr,tr,tr);
+}
 bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out F h,out F a,out uint k) {
+    U tau=U(0u,0u,0u,0u);
     if(threshold>=0.0) threshold*=wfFiberScale(commonT);
     k=0u; h=F(1,1,1,0); a=F(0,0,0,0);
 #ifdef WF_DX
@@ -982,7 +997,10 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
                         h.w=h.w==0.0 ? depthT : min(h.w,depthT);
                         a.w=max(a.w,depthT);
                     }
-                    if(commonT>0.0) {
+                    if(WF_ROUTE==35) {
+                        if(commonT>0.0) ++tau.w;
+                        else tau=wfOpticalAdd(tau,clamp(materials[f.material].lo.xyz,V(0,0,0),V(1,1,1))*.909);
+                    } else if(commonT>0.0) {
                         h.xyz*=commonT;
                         if(h.x<=threshold) return true;
                     }
@@ -992,7 +1010,10 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
             }
         }
     }
-    if(query.CommittedStatus()==COMMITTED_NOTHING) return false;
+    if(query.CommittedStatus()==COMMITTED_NOTHING) {
+        if(WF_ROUTE==35 && shadow) h.xyz=wfOpticalResult(tau,commonT);
+        return false;
+    }
     if(shadow) return true;
     bool strand=query.CommittedStatus()==COMMITTED_PROCEDURAL_PRIMITIVE_HIT;
     uint j=query.CommittedPrimitiveIndex(),inst=query.CommittedInstanceID();
@@ -1038,7 +1059,10 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
                         h.w=h.w==0.0 ? depthT : min(h.w,depthT);
                         a.w=max(a.w,depthT);
                     }
-                    if(commonT>0.0) {
+                    if(WF_ROUTE==35) {
+                        if(commonT>0.0) ++tau.w;
+                        else tau=wfOpticalAdd(tau,clamp(materials[f.ids.y].coeff[0].xyz,V(0,0,0),V(1,1,1))*.909);
+                    } else if(commonT>0.0) {
                         h.xyz*=commonT;
                         if(h.x<=threshold) return true;
                     }
@@ -1048,7 +1072,10 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
             }
         }
     }
-    if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT) return false;
+    if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT) {
+        if(WF_ROUTE==35 && shadow) h.xyz=wfOpticalResult(tau,commonT);
+        return false;
+    }
     if(shadow) return true;
     bool strand=rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionGeneratedEXT;
     uint id=rayQueryGetIntersectionInstanceCustomIndexEXT(query,true)+RT_PRIMITIVE(query,true);
@@ -2060,7 +2087,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
-                if(WF_ROUTE>=19 && WF_ROUTE<=34) {
+                if(WF_ROUTE>=19 && WF_ROUTE<=35) {
                     F flux=wfLoad(weightSlot+i);
                     V tr=V(1,1,1);
                     bool reused=false;

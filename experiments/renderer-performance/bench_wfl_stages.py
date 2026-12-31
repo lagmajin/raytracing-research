@@ -52,12 +52,12 @@ for api in ('dxr','vulkan'):
         film=prefix.with_suffix('.pfm')
         a=SimpleNamespace(scene=scene,build=None,backend=api,guides=None,spp=12,seed=42,depth=4,
             gpu_memory='auto',scene_memory='auto')
-        if mode in ('transmit','knots','tau16','tau10','light','tau16-light','tau-safe','shared-dsm','bundle','pixel','stable','bundle-stable','axis','axis-stable','direct-cell'):
+        if mode in ('transmit','knots','tau16','tau10','light','tau16-light','tau-safe','shared-dsm','bundle','pixel','stable','bundle-stable','axis','axis-stable','direct-cell','optical'):
             a.fiber_shadow=mode
         if mode=='selected':a.fiber_shadow='auto'
         if mode.startswith('forest'):
-            a.fiber_blas='spatial'
-            a.fiber_shadow={'forest':'auto','forest-axis':'axis','forest-axis-stable':'axis-stable'}[mode]
+            a.fiber_blas='contiguous' if 'linear' in mode else 'spatial'
+            a.fiber_shadow={'forest':'auto','forest-linear':'auto','forest-linear-optical':'optical','forest-optical':'optical','forest-axis':'axis','forest-axis-stable':'axis-stable'}[mode]
         cmd,env=command(a,film,True)
         # Keep the reference fixed even after enabling tuned dispatch in Auto.
         for key in ('RT_WFL_DIAGNOSTIC','RT_WFL_LAST','RT_STUDIO_STAGES','RT_STUDIO_TIGHT',

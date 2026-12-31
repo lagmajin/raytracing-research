@@ -2370,7 +2370,7 @@ private:
                 throw std::runtime_error("expected native strand suffix");
             uint32_t count=uint32_t(triangleInfo.size())-split;
             plan.meshes.front().count=split;
-            if(wave_studio::fiberForest()) wave_studio::splitFibers(triangleInfo.begin()+split,triangleInfo.end(),
+            if(wave_studio::sortFibers()) wave_studio::splitFibers(triangleInfo.begin()+split,triangleInfo.end(),
                 [](const GpuTriangleInfo& f,int k){return .5*(double(f.a[k])+f.c[k]);});
             const uint32_t batch=wave_studio::fiberForest()?wave_studio::fiberLeaf:count;
             for(uint32_t j=0;j<count;j+=batch) {

@@ -16,6 +16,10 @@ namespace wave_studio {
 // TLAS custom index plus the local primitive ID addresses its shading data.
 constexpr unsigned fiberLeaf=4096;
 inline bool fiberForest(){return std::getenv("RT_FIBER_FOREST")!=nullptr;}
+inline bool sortFibers(){
+    const char* mode=std::getenv("RT_FIBER_FOREST");
+    return mode && std::string(mode)!="contiguous";
+}
 inline bool fastFiber(){
     const char* m=std::getenv("RT_STUDIO_LOCAL");
     return m && (std::string(m)=="axis" || std::string(m)=="axis-stable");
@@ -112,6 +116,7 @@ struct LocalStudy {
         else if(name=="bundle-count") route=32;
         else if(name=="cell-count") route=33;
         else if(name=="axis-stable") route=34;
+        else if(name=="optical") route=35;
         else if(name=="32") rows=4;
         else if(name=="128") rows=16;
         else if(name!="64") throw std::runtime_error("Invalid RT_STUDIO_LOCAL");

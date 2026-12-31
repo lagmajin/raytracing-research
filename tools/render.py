@@ -211,13 +211,13 @@ def command(a,film,studio,*,inline=False,feedback=None):
     fiber=getattr(a,'fiber_shadow','default')
     if fiber=='auto':
         fiber='stable' if a.backend=='dxr' else 'default'
-    forest=getattr(a,'fiber_blas','single')=='spatial'
-    if fiber!='default' or forest:
+    forest=getattr(a,'fiber_blas','single')
+    if fiber!='default' or forest!='single':
         if (not studio or inline or study or aux or a.guides or a.backend not in ('dxr','vulkan')
                 or getattr(a,'profile','production')!='production' or getattr(a,'cuda_oidn',False)
                 or getattr(a,'capture',False) or route!='base'):
             raise ValueError('Fiber shadows require offline Production WFL GPU beauty')
-        if forest:env['RT_FIBER_FOREST']='1'
+        if forest!='single':env['RT_FIBER_FOREST']=forest
         if fiber!='default':env['RT_STUDIO_LOCAL']=fiber
     return cmd,env
 
@@ -245,9 +245,9 @@ def main():
     p.add_argument('output',type=Path,help='linear .pfm or display .png')
     p.add_argument('--backend',choices=['cpu','dxr','vulkan'],default='cpu')
     p.add_argument('--profile',choices=studio_profiles.PROFILES,default='production')
-    p.add_argument('--fiber-blas',choices=['single','spatial'],default='single',
+    p.add_argument('--fiber-blas',choices=['single','spatial','contiguous'],default='single',
                    help='Native strand BLAS layout for Production WFL beauty')
-    p.add_argument('--fiber-shadow',choices=['auto','default','transmit','knots','tau16','tau10','light','tau16-light','tau-safe','shared-dsm','bundle','pixel','stable','bundle-stable','axis','axis-stable','direct-cell'],
+    p.add_argument('--fiber-shadow',choices=['auto','default','transmit','knots','tau16','tau10','light','tau16-light','tau-safe','shared-dsm','bundle','pixel','stable','bundle-stable','axis','axis-stable','direct-cell','optical'],
                    default='default',help='Studio fiber shadow experiments. Shared maps and optical cutoffs can change visibility or adaptive sampling.')
     p.add_argument('--route',choices=studio_profiles.ROUTES,default='base')
     p.add_argument('--path-study',choices=['base','split','gi','both','reservoir','hybrid','reuse','thin','tiles','residual','autogi','segment','cost'],
