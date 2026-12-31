@@ -77,6 +77,22 @@ for api in ('dxr','vulkan'):
             a.fiber_shadow=mode
         if mode in ('selected','calibrated'):a.fiber_shadow='auto'
         if mode=='calibrated':a.fiber_blas='auto'
+        if re.fullmatch(r'density(2048|8192|16384)',mode):
+            a.fiber_blas='density'
+            a.fiber_leaf=int(mode[7:])
+            a.fiber_shadow='auto'
+        if mode in ('obb-lite','density-obb-lite','obb-lite-count'):
+            a.fiber_blas='density' if mode.startswith('density') else 'spatial'
+            a.fiber_shadow='obb-lite-stable' if api=='dxr' else 'obb-lite'
+            if mode.endswith('-count'):
+                a.fiber_shadow='obb-lite-count'
+        if mode in ('obb','density','density-obb','obb-count','density-obb-count'):
+            a.fiber_blas='density' if mode.startswith('density') else 'spatial'
+            a.fiber_shadow='auto'
+            if 'obb' in mode:
+                a.fiber_shadow='obb-stable' if api=='dxr' else 'obb'
+            if mode.endswith('-count'):
+                a.fiber_shadow='obb-count'
         if mode.startswith('leaf'):
             a.fiber_blas='spatial'
             a.fiber_shadow='auto'
@@ -113,7 +129,7 @@ for api in ('dxr','vulkan'):
         text=path.read_text(errors='replace')
         if proc.returncode:raise RuntimeError(text[-650:])
         assert 'studio_sources=17 ' in text
-        if mode.startswith(('forest','compare-','leaf')):
+        if mode.startswith(('forest','compare-','leaf','obb','density')):
             assert 'fiber_blas=' in text
             assert 'studio_local='+env['RT_STUDIO_LOCAL']+'\n' in text
         elif mode in ('selected','calibrated'):assert 'studio_local='+('stable' if api=='dxr' else '128')+'\n' in text
@@ -123,6 +139,15 @@ for api in ('dxr','vulkan'):
         if mode=='links':assert 'studio_variants=0,1,0' in text
         rgb=read_pfm(film)
         assert rgb.shape==(1080,1920,3) and np.isfinite(rgb).all()
+        if mode.startswith('density'):
+            assert 'fiber_density_range=' in text
+        if mode in ('obb-count','density-obb-count','obb-lite-count'):
+            tested,skipped,hits=map(int,rgb.sum(axis=(0,1),dtype=np.float64))
+            assert tested>0 and 0<=skipped<=tested and 0<=hits<=tested-skipped
+            stats=dict(api=api,mode=mode,tested=tested,skipped=skipped,hits=hits)
+            prefix.with_suffix('.counts').write_text(json.dumps(stats))
+            print(stats,flush=True)
+            continue
         if mode.startswith('compare-'):
             code=rgb[:,:,0].astype(np.int32)
             assert np.array_equal(code,rgb[:,:,0]) and code.min()>=0 and code.max()<=6*12*256  # cumulative sample index over six resident frames

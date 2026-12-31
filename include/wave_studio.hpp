@@ -33,6 +33,10 @@ inline bool sortFibers(){
     const char* mode=std::getenv("RT_FIBER_FOREST");
     return mode && std::string(mode)!="contiguous";
 }
+inline bool densityFibers(){
+    const char* mode=std::getenv("RT_FIBER_FOREST");
+    return mode && std::string(mode)=="density";
+}
 inline bool fastFiber(){
     const char* m=std::getenv("RT_STUDIO_LOCAL");
     return m && (std::string(m)=="axis" || std::string(m)=="axis-stable");
@@ -53,6 +57,73 @@ void splitFibers(It first,It last,Center center) {
     splitFibers(first,mid,center);
     splitFibers(mid,last,center);
 }
+// Twelve-bin SAH over centroid bounds. The proxy chooses the partition
+// only; hardware BLASes always consume the original conservative AABBs.
+struct FiberBin {
+    double lo[3]{},hi[3]{};
+    unsigned n=0;
+    void merge(const FiberBin& b) {
+        if(!b.n) return;
+        for(int k=0;k<3;++k) {
+            lo[k]=n?std::min(lo[k],b.lo[k]):b.lo[k];
+            hi[k]=n?std::max(hi[k],b.hi[k]):b.hi[k];
+        }
+        n+=b.n;
+    }
+    double cost() const {
+        double x=hi[0]-lo[0],y=hi[1]-lo[1],z=hi[2]-lo[2];
+        return n*(x*y+y*z+z*x);
+    }
+};
+template<class It,class Center>
+void densitySplit(It first,It last,Center center,std::vector<unsigned>& sizes) {
+    unsigned n=unsigned(last-first);
+    if(n<=fiberLeaf()) { sizes.push_back(n); return; }
+    auto point=[&](const auto& f) {
+        FiberBin b;
+        for(int k=0;k<3;++k) b.hi[k]=b.lo[k]=center(f,k);
+        b.n=1;
+        return b;
+    };
+    FiberBin bounds;
+    for(auto it=first;it!=last;++it) bounds.merge(point(*it));
+    double best=1e300;
+    int axis=-1,cut=0;
+    auto bin=[&](double x,int k) {
+        return std::clamp(int(12*((x-bounds.lo[k])/(bounds.hi[k]-bounds.lo[k]))),0,11);
+    };
+    for(int k=0;k<3;++k) {
+        if(!(bounds.hi[k]>bounds.lo[k])) continue;
+        FiberBin bins[12],suffix[13],left;
+        for(auto it=first;it!=last;++it) bins[bin(center(*it,k),k)].merge(point(*it));
+        for(int j=11;j>=0;--j) {suffix[j]=suffix[j+1];suffix[j].merge(bins[j]);}
+        for(int j=1;j<12;++j) {
+            left.merge(bins[j-1]);
+            if(std::min(left.n,suffix[j].n)<n/8) continue;
+            double score=left.cost()+suffix[j].cost();
+            if(score<best) {best=score;axis=k;cut=j;}
+        }
+    }
+    auto mid=first+n/2;
+    if(axis>=0) mid=std::partition(first,last,[&](const auto& f){return bin(center(f,axis),axis)<cut;});
+    densitySplit(first,mid,center,sizes);
+    densitySplit(mid,last,center,sizes);
+}
+template<class It,class Center>
+std::vector<unsigned> strandBatches(It first,It last,Center center) {
+    std::vector<unsigned> sizes;
+    if(densityFibers()) {
+        densitySplit(first,last,center,sizes);
+        auto mm=std::minmax_element(sizes.begin(),sizes.end());
+        std::cerr<<"fiber_density_range="<<*mm.first<<","<<*mm.second<<"\n";
+    } else {
+        if(sortFibers()) splitFibers(first,last,center);
+        unsigned n=unsigned(last-first);
+        auto batch=fiberForest()?fiberLeaf():n;
+        while(n) {unsigned m=std::min(batch,n);sizes.push_back(m);n-=m;}
+    }
+    return sizes;
+}
 inline float fiberAxis(const float* v,float* out) {
     float len=std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
     for(int k=0;k<3;++k) out[k]=len<1e-7f ? 0.f : v[k]/len;
@@ -68,7 +139,7 @@ struct LocalStudy {
         if(!quality || planes!=1) throw std::runtime_error("Fiber profiles require quality glass and indirect history");
         rows=shadowRows;
         // DXR keeps owners in a separate uint UAV. Vulkan appends one uvec4 plane.
-        if(route==32 || route==33 || route==36) planes=6;
+        if(route==32 || route==33 || route==36 || route==39 || route==42) planes=6;
         else if(sharedHair()) planes+=externalOwners ? 3u : 4u;
         if(route==19 || route==20) planes+=route==19 ? 2u : 3u;
     }
@@ -132,6 +203,12 @@ struct LocalStudy {
         else if(name=="axis-stable") route=34;
         else if(name=="optical") route=35;
         else if(name=="compare-hits") route=36;
+        else if(name=="obb") route=37;
+        else if(name=="obb-stable") route=38;
+        else if(name=="obb-count") route=39;
+        else if(name=="obb-lite") route=40;
+        else if(name=="obb-lite-stable") route=41;
+        else if(name=="obb-lite-count") route=42;
         else if(name=="32") rows=4;
         else if(name=="128") rows=16;
         else if(name!="64") throw std::runtime_error("Invalid RT_STUDIO_LOCAL");

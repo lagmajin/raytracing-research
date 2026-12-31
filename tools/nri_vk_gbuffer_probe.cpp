@@ -2372,18 +2372,19 @@ private:
             plan.meshes.front().count=split;
             // ids.z is spare for native strands. Match the pre-sort DXR ordinal.
             for(uint32_t j=0;j<count;++j) triangleInfo[split+j].ids[2]=split+j;
-            if(wave_studio::sortFibers()) wave_studio::splitFibers(triangleInfo.begin()+split,triangleInfo.end(),
+            const auto strandSizes=wave_studio::strandBatches(triangleInfo.begin()+split,triangleInfo.end(),
                 [](const GpuTriangleInfo& f,int k){return .5*(double(f.a[k])+f.c[k]);});
             if(wave_studio::compareFibers()) {
                 plan.instances.push_back({split,1,{}});
                 plan.meshes.push_back({split,count});
             }
-            const uint32_t batch=wave_studio::fiberForest()?wave_studio::fiberLeaf():count;
-            for(uint32_t j=0;j<count;j+=batch) {
-                plan.instances.push_back({split+j,uint32_t(plan.meshes.size()),{}});
-                plan.meshes.push_back({split+j,std::min(batch,count-j)});
+            uint32_t offset=split;
+            for(auto batch:strandSizes) {
+                plan.instances.push_back({offset,uint32_t(plan.meshes.size()),{}});
+                plan.meshes.push_back({offset,batch});
+                offset+=batch;
             }
-            std::cerr<<"fiber_blas="<<(plan.meshes.size()-1)<<"\n";
+            std::cerr<<"fiber_blas="<<strandSizes.size()<<"\n";
             const bool cachedAxis=wave_studio::fastFiber();
             fiberBoxes_=makeBuffer(physical_,device_,count*sizeof(VkAabbPositionsKHR),
                 VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
@@ -2953,7 +2954,7 @@ private:
         VkSpecializationInfo spec{fixedBeauty ? (radius ? 9u : 8u) : 4u,entries,sizeof(data),data};
         if(sampling_.specializeScene) stage.pSpecializationInfo=&spec;
         const bool primaryOnly=sampling_.localStudy.route==11 || sampling_.localStudy.route==12 || sampling_.localStudy.route==18;
-        const bool primaryRoute=primaryOnly || sampling_.localStudy.tiledRays() || sampling_.localStudy.route==32 || sampling_.localStudy.route==33 || sampling_.localStudy.route==36;
+        const bool primaryRoute=primaryOnly || sampling_.localStudy.tiledRays() || sampling_.localStudy.route==32 || sampling_.localStudy.route==33 || sampling_.localStudy.route>=36;
         const VkSpecializationMapEntry primaryEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{primaryRoute?88u:85u,16,4}};
         uint32_t primaryValues[]={data[0],data[1],data[2],data[3],primaryRoute?sampling_.localStudy.route:1u};
         VkSpecializationInfo primaryInfo{5,primaryEntries,sizeof(primaryValues),primaryValues};
