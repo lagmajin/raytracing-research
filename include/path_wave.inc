@@ -2436,6 +2436,22 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
             wfCountRay(size,i,bounce==0u ? V(1,0,0) : V(0,1,0));
             live=wfIntersect(o.xyz,d.xyz,hit,attr,bin);
+#ifdef WF_REFLECT_CLEAR
+            if(studio && bounce>0u && d.w==0.0) {
+                for(uint layer=0u;live && bin==3u && layer<8u;++layer) {
+#ifdef WF_DX
+                    Material pane=materials[bits(attr.z)];
+                    if(pane.kind!=2u || pane.alpha>=0.0) break;
+#else
+                    MaterialData pane=sceneMaterial(bits(attr.z));
+                    if(pane.kind!=4u || pane.emission.w>=0.0) break;
+#endif
+                    float advance=hit.w+1e-5;
+                    live=wfIntersect(o.xyz+advance*d.xyz,d.xyz,hit,attr,bin);
+                    if(live) hit.w+=advance;
+                }
+            }
+#endif
             if(WF_ROUTE==36) {
                 F h2,a2; uint k2;
                 bool other=wfNativeMasked(2u,o.xyz,d.xyz,1e30,false,0.0,-1.0,h2,a2,k2);
@@ -3635,6 +3651,20 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 if(studio && !last && kind==0u && finish!=4u && WF_ROUTE!=55 && wfResearch()==0u) {
                     float peak=max(beta.x,max(beta.y,beta.z));
                     float keep=clamp(peak*5.0,bounce==0u ? .625 : .25,1.0);
+#if defined(WF_COST0) && defined(WF_COST1)
+                    // Use completed samples only. The profile gives the
+                    // dispatch fraction still pending after this vertex.
+                    if(adaptive && bounce<2u && sampleNo>=4u && finish==0u &&
+                       skin==0.0 && peak<.5 && peak>0.0) {
+                        V m2=queueMoments(i,size).xyz;
+                        float variance=max(0.0,signalY(m2))/float(sampleNo-1u);
+                        float cost=float(bounce==0u ? WF_COST0 : WF_COST1)*.001;
+                        // Luminance-weighted channel variance protects noisy pixels. Keep a
+                        // floor even if rare transport has never been seen.
+                        float target=max(2.0*peak,1.0-cost+variance*300.0);
+                        keep=min(keep,clamp(target,bounce==0u ? .7 : .55,1.0));
+                    }
+#endif
                     uint coin=wfSeed(i)^sampleNo*0xa24baed5u^bounce*0xc2b2ae35u^0x512bb63bu;
                     beta=wfRand(coin)<keep ? beta/keep : V(0,0,0);
                 }

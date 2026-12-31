@@ -359,3 +359,65 @@ RT_TERMINAL_SELECT=AUTO uses tight selection on Vulkan in the opt-in
 terminal + receiver level 3 profile. Set 0 for full evaluation. The
 regular build stays unchanged. DXR remains full under AUTO due to spikes
 and near-overlap in the first three trials. No cross-scene speed claim.
+
+## Early continuation costs and reflection visibility
+
+Junkshop, 17 lights, hair oriented64, auto fiber shadow, RTX 4070 Ti
+621.47 Release, 1920x1080, 12 spp seed 42, Studio depth 5 with four
+lighting vertices and a terminal emission query. Receiver guide 3,
+terminal emission on and selection AUTO (DXR full, Vulkan tight).
+Compare against the same undenoised Cycles OptiX 256 spp depth 3 reference
+and Blender Filmic Medium High Contrast view with curves as above.
+
+Enable RT_STUDIO_REFLECTION_BYPASS only for exports where the mapped
+glass marker means transparent on reflection AND shadow rays. The exporter
+recognizes this Light Path combination but previously only shadows bypassed
+the pane. This approximation traverses up to eight panes for non-delta
+secondary paths. It can include transmitted fibers and misses delta
+reflections. It is not a general Blender ray-type classifier.
+
+Collect --studio-timings logs on the baseline, then run
+python experiments/renderer-performance/suffix_profile.py dxr LOG
+(or vulkan). Pass the printed option to CMake. The test used one GPU
+profile per API in ms (32.1044/28.8195/17.6323/11.5087/3.34746 and
+33.0626/35.4263/21.8675/13.5178/3.26554), RT_DXR_SUFFIX_COST=656,348
+and RT_VULKAN_SUFFIX_COST=691,361. Reprofile after changing workloads.
+Following the cost/variance question in [EARS](https://graphics.cg.uni-saarland.de/papers/rath-2022-ears.pdf),
+use remaining dispatch shares as offline proxies, not marginal ray costs.
+After four samples use existing weighted RGB channel variances (no cross
+terms) to protect noisy pixels at vertices 0 and 1. Apply reciprocal
+survival weighting after direct lighting. This heuristic does not estimate
+conditional suffix moments or implement EARS splitting.
+
+Rotated baseline / glass / glass plus selection, three fresh runs each.
+GPU dispatch/workload medians exclude AS builds, startup, output and profiling.
+
+| API | baseline ms | glass ms | both ms (range) | linear RGB RMSE before/after | display MAE before/after |
+|---|---:|---:|---:|---:|---:|
+| DXR |97.870|102.204|145.551 (98.699-167.347)|0.056157 / 0.056152|8.417 / 8.410|
+| Vulkan |113.188|115.131|111.909 (111.790-115.654)|0.056101 / 0.056096|8.418 / 8.410|
+
+Last timed base and combined PFM hashes matched the respective quality
+runs. DXR baseline ranged 92.802-142.614 ms. Keep both flags opt-in.
+Vulkan's 1.13% median gain overlaps timing variation. These are equal
+spp comparisons, not matched error or proof of variance reduction.
+
+Mean indirect Y from lamp ablations and emission classification:
+
+| Source | Cycles | DXR combined | Vulkan combined |
+|---|---:|---:|---:|
+| area |.00282677|.00266714|.00266852|
+| point |.00192309|.00181587|.00180873|
+| emission |.00061378|.00058380|.00058466|
+| total |.00536363|.00506681|.00506190|
+
+DXR glass alone raised explicit bounced light from .00443079 to
+.00448347 but indirect emission fell from .00061767 to .00058380.
+Check classification as total other rose from .00061508 to .00066023.
+Increasing the secondary shadow offset tenfold changed Y by under
+0.000001 and disabling previous continuation roulette gave .00504649
+vs .00504845. Neither explains the shared deficit. Vulkan started at
+.00504384. The remaining 5.5-5.6% gap needs matched material-lobe and
+bounce comparisons. No exposure compensation. Source checks unchanged
+during experiment (issue 138 and sub1 issue 22, main a2a05462).
+No unreviewed upstream revision promoted.

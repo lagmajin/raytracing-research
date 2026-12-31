@@ -262,6 +262,8 @@ def command(a,film,studio,*,inline=False,feedback=None):
         for key in ('RT_STUDIO_NATIVE','RT_STUDIO_LOCAL','RT_STUDIO_LUT','RT_STUDIO_NTC',
                     'RT_FIBER_FOREST','RT_FIBER_LEAF','RT_STUDIO_NORMAL'):
             env.pop(key,None)
+    if getattr(a,'studio_timings',False) and studio:
+        env.update(RT_STUDIO_TIMING='1', RT_STUDIO_STAGES='1')
     return cmd,env
 
 
@@ -326,6 +328,7 @@ def main():
     p.add_argument('--backend',choices=['cpu','dxr','vulkan'],default='cpu')
     p.add_argument('--profile',choices=studio_profiles.PROFILES,default='production')
     p.add_argument('--serialize-gpu',action='store_true',help='Queue concurrent offline Vulkan WFL jobs on the shared submission gate')
+    p.add_argument('--studio-timings',action='store_true',help='Collect GPU timestamps per Studio bounce for path cost profiling')
     p.add_argument('--diffuse-rr',action='store_true',help='Experimental diffuse continuation roulette, changes variance. Use --fiber-shadow auto')
     p.add_argument('--material-kernel',choices=['original','wrap','link','depth','wrap-link','wrap-depth'],
                    default='original',help='Experimental Vulkan WFL texture and light tree variants')
