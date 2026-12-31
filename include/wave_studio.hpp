@@ -377,6 +377,20 @@ inline void frameTimes(const uint64_t* ticks,unsigned count,double scale,uint64_
         std::cerr<<(i?",":"")<<double((ticks[i+1]-ticks[i])&mask)*scale;
     std::cerr<<"\n";
 }
+// Destructive ablations only for isolated timing runs, after reading the scene cache.
+inline bool diagnostic(const char* name) {
+    const char* mode=std::getenv("RT_WFL_DIAGNOSTIC");
+    return mode && std::getenv("RT_STUDIO_STAGES") && std::string(mode)==name;
+}
+inline void profileTree(std::vector<float>& data) {
+    if(!diagnostic("root")) return;
+    const size_t root=4+16*size_t(data.at(0));
+    if(data.at(3)<=0 || root+24>data.size()) throw std::runtime_error("Missing Studio tree");
+    // Preserve root scores, truncate descendants. The image is invalid for quality tests.
+    data[root+7]=-1.f;
+    data[root+19]=-2.f;
+    std::cerr<<"diagnostic=root (invalid image)\n";
+}
 inline void stages(const uint64_t* ticks,unsigned count,double scale,uint64_t mask=~uint64_t(0)) {
     double ms[3]{};
     for(unsigned i=0;i<count;++i) ms[i%3]+=double((ticks[i+1]-ticks[i])&mask)*scale;
@@ -450,7 +464,13 @@ struct Flow {
 };
 
 inline void bounceTimes(const uint64_t* ticks,unsigned count,unsigned depth,double scale,uint64_t mask=~uint64_t(0)) {
-    std::cerr<<"studio_bounces_ms=";
+    std::cerr<<"studio_stage_bounce_ms=";
+    for(unsigned d=0;d<3*depth;++d) {
+        double ms=0;
+        for(unsigned k=d;k<count;k+=3*depth) ms+=double((ticks[k+1]-ticks[k])&mask)*scale;
+        std::cerr<<(d?",":"")<<ms;
+    }
+    std::cerr<<"\nstudio_bounces_ms=";
     for(unsigned d=0;d<depth;++d) {
         double total=0;
         for(unsigned k=3*d;k+3<=count;k+=3*depth)

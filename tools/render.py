@@ -103,6 +103,9 @@ def command(a,film,studio,*,inline=False,feedback=None):
         if automatic:
             if studio:
                 memory='pack' if a.backend=='dxr' else 'ray-hot'
+                # Only the independent shadow dispatch changes shape. Primary
+                # and continuation queues retain their original 8x8 layout.
+                env['RT_STUDIO_LOCAL']='32' if a.backend=='dxr' else '128'
             else:
                 memory='all' if a.backend=='dxr' else 'lean'
     if not study:

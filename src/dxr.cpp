@@ -2526,6 +2526,7 @@ int main(int argc,char** argv) {
             hg.AABBs.AABBCount=hairBounds.size();
             hg.AABBs.AABBs={hb->GetGPUVirtualAddress(),sizeof(hairBounds[0])};
             addInstance(blas(hg),hairBase);
+            if(wave_studio::diagnostic("hair")) instances.back().InstanceMask=0;
             std::cerr<<"studio_aabbs="<<hairBounds.size()<<"\n";
         }
         if(!spheres.empty()) {
@@ -2841,13 +2842,16 @@ int main(int argc,char** argv) {
             wave_studio::suffix(pathFlags)+
             (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");
         const bool standardStudio=pathWave && (pathFlags&2048u) && std::string(wave_studio::suffix(pathFlags))==".wave";
-        const bool preFiber=standardStudio && std::getenv("RT_STUDIO_FIBER");
-        const bool treeLinks=standardStudio && std::getenv("RT_STUDIO_LINKS");
+        const bool qualityStudio=pathWave && (pathFlags&2048u) && std::string(wave_studio::suffix(pathFlags))==".wave.qualityglass";
+        const bool preFiber=(standardStudio || qualityStudio) && std::getenv("RT_STUDIO_FIBER");
+        const bool treeLinks=(standardStudio || qualityStudio) && std::getenv("RT_STUDIO_LINKS");
         const bool byDepth=standardStudio && depth>1 && std::getenv("RT_STUDIO_BOUNCE");
         wave_studio::LocalStudy localStudy;
-        localStudy.configure(standardStudio && !(pathFlags&2u));
+        localStudy.configure((standardStudio || qualityStudio) && !(pathFlags&2u));
+        if(qualityStudio && localStudy.route && (localStudy.route<6 || localStudy.route>8))
+            throw std::runtime_error("Unsupported quality Studio shader route");
         const std::string depthMode=byDepth ? std::getenv("RT_STUDIO_BOUNCE") : "";
-        if(standardStudio) std::cerr<<"studio_variants="<<preFiber<<","<<treeLinks<<","<<byDepth<<"\n";
+        if(standardStudio || qualityStudio) std::cerr<<"studio_variants="<<preFiber<<","<<treeLinks<<","<<byDepth<<"\n";
         std::string lanePrefix;
         unsigned laneMode=0;
         if(pathWave && std::getenv("RT_STUDIO_LANES")) {
@@ -3141,6 +3145,7 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12Resource> studioUpload;
         if(pathFlags&512u) {
             auto data=wave_studio::read(argv[1]);
+            wave_studio::profileTree(data);
             if(std::getenv("RT_STUDIO_TIMING")) std::cerr<<"studio_sources="<<unsigned(data[0])<<" aperture="<<data[1]<<" focus="<<data[2]<<"\n";
             if(pathFlags&2048u) pathFlags|=wave_studio::fiberTable(scene,data);
             if(studioService) originalLights=data;
@@ -3286,7 +3291,9 @@ int main(int argc,char** argv) {
         const unsigned strideTiming=pathWave && std::getenv("RT_STUDIO_STAGES") ? 3u*depth : 1u;
         ComPtr<ID3D12QueryHeap> sampleQuery;
         ComPtr<ID3D12Resource> sampleTicks;
-        const unsigned studioQueries=studioSequence.count>1 ? studioSequence.count : UINT(spp)*strideTiming;
+        // In profiler mode reuse the single-frame query layout on the last resident frame.
+        const bool timingFrames=studioSequence.count>1 && !(strideTiming>1 && std::getenv("RT_WFL_LAST"));
+        const unsigned studioQueries=timingFrames ? studioSequence.count : UINT(spp)*strideTiming;
         if(pathWave && (studioSequence.count>1 || std::getenv("RT_STUDIO_TIMING")) && spp<=4096 && (!measures || studioService) && batchPasses==1) {
             auto desc=qh;
             desc.Count=studioQueries+1;
@@ -3504,7 +3511,7 @@ int main(int argc,char** argv) {
                         bindTraceResources();
                         d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
                     }
-                    if(studioSequence.count>1 && sampleQuery) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,frame);
+                    if(timingFrames && sampleQuery) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,frame);
                     if(studioSequence.repeatStatic && frame) {
                         // Reset append cursors and indirect arguments, preserving the tree.
                         auto reset=counterBarrier;
@@ -3539,7 +3546,7 @@ int main(int argc,char** argv) {
                             bindTraceResources();
                             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
                         }
-                        if(sampleQuery && studioSequence.count==1 && (!step || strideTiming>1)) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+step);
+                        if(sampleQuery && !timingFrames && frame+1==studioSequence.count && (!step || strideTiming>1)) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+step);
                         if(step%3==2 && localStudy.inlineShadow(step/3,step/3+1==unsigned(depth))) continue;
                         if(step%3==1 && localStudy.fused(step/3)) d.list->SetPipelineState(pathStages[2].Get());
                         else if(byDepth && step%3==1 && step>=3)
@@ -3588,7 +3595,7 @@ int main(int argc,char** argv) {
                             enhanced->Barrier(1,&group);
                         } else d.uavBarrier();
                     }
-                    if(sampleQuery && studioSequence.count==1) {
+                    if(sampleQuery && !timingFrames && frame+1==studioSequence.count) {
                         d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,UINT(spp)*strideTiming);
                         d.list->ResolveQueryData(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,UINT(spp)*strideTiming+1,sampleTicks.Get(),0);
                     }
@@ -3602,7 +3609,7 @@ int main(int argc,char** argv) {
                         }
                     }
                 }
-                if(studioSequence.count>1 && sampleQuery) {
+                if(timingFrames && sampleQuery) {
                     d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,studioQueries);
                     d.list->ResolveQueryData(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,studioQueries+1,sampleTicks.Get(),0);
                 }
@@ -3866,7 +3873,7 @@ int main(int argc,char** argv) {
             D3D12_RANGE range{0,8ull*(studioQueries+1)};
             check(sampleTicks->Map(0,&range,&ptr),"Studio samples");
             auto t=static_cast<const uint64_t*>(ptr);
-            if(studioSequence.count>1) wave_studio::frameTimes(t,studioSequence.count,1000./frequency);
+            if(timingFrames) wave_studio::frameTimes(t,studioSequence.count,1000./frequency);
             else {
                 if(strideTiming>1) {
                     wave_studio::stages(t,spp*strideTiming,1000./frequency);

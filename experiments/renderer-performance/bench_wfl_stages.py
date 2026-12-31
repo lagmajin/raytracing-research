@@ -1,0 +1,94 @@
+"""Studio timing diagnostics and matched resident runs, Windows WDDM."""
+from pathlib import Path
+from types import SimpleNamespace
+import json
+import re
+import statistics
+import subprocess
+import sys
+import time
+import numpy as np
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools'))
+from render import command, read_pfm
+import ctypes as ct
+
+def wait_peak(proc):
+    """Sample WDDM dedicated usage across this process's adapters."""
+    pdh=ct.WinDLL('pdh')
+    query,counter=ct.c_void_p(),ct.c_void_p()
+    class Item(ct.Structure):
+        _fields_=[('name',ct.c_wchar_p),('status',ct.c_uint32),('value',ct.c_int64)]
+    if pdh.PdhOpenQueryW(None,0,ct.byref(query)):raise OSError('PDH query failed')
+    try:
+        key=r'\GPU Process Memory(*)\Dedicated Usage'
+        if pdh.PdhAddEnglishCounterW(query,key,0,ct.byref(counter)):raise OSError(key)
+        buf=ct.create_string_buffer(262144)
+        prefix=f'pid_{proc.pid}_'
+        peak=0
+        while proc.poll() is None:
+            size,n=ct.c_uint32(len(buf)),ct.c_uint32()
+            if not pdh.PdhCollectQueryData(query) and not pdh.PdhGetFormattedCounterArrayW(
+                    counter,0x400,ct.byref(size),ct.byref(n),buf):
+                items=ct.cast(buf,ct.POINTER(Item))
+                peak=max(peak,sum(items[j].value for j in range(n.value)
+                                   if items[j].status<=1 and items[j].name.startswith(prefix)))
+            time.sleep(.01)
+        if not peak:raise RuntimeError('No process GPU memory samples')
+        return peak
+    finally:
+        pdh.PdhCloseQuery(query)
+
+scene=Path(sys.argv[1]).resolve(strict=True)
+out=Path(sys.argv[2])
+out.mkdir(exist_ok=True,parents=True)
+if sys.argv[3] not in ('stages','resident') or sys.argv[4:5]!=['base']:
+    raise ValueError('Expected scene directory stages|resident base [variants...]')
+stages=sys.argv[3]=='stages'
+modes=sys.argv[4:]
+for api in ('dxr','vulkan'):
+    for i,mode in enumerate(modes):
+        prefix=out/f'{api}-{i}-{mode}'
+        film=prefix.with_suffix('.pfm')
+        a=SimpleNamespace(scene=scene,build=None,backend=api,guides=None,spp=12,seed=42,depth=4,
+            gpu_memory='auto',scene_memory='auto')
+        cmd,env=command(a,film,True)
+        # Keep the reference fixed even after enabling tuned dispatch in Auto.
+        for key in ('RT_WFL_DIAGNOSTIC','RT_WFL_LAST','RT_STUDIO_STAGES','RT_STUDIO_TIGHT',
+                    'RT_STUDIO_FIBER','RT_STUDIO_LINKS'):
+            env.pop(key,None)
+        if mode!='auto':env.pop('RT_STUDIO_LOCAL',None)
+        env['RT_STUDIO_TIMING']='1'
+        if stages:env.update(RT_STUDIO_STAGES='1',RT_WFL_LAST='1',RT_STUDIO_FRAMES='6')
+        else:env['RT_STUDIO_FRAMES']='6'
+        if mode in ('hair','root'):
+            if not stages:raise ValueError('Diagnostics only allowed with stages')
+            env['RT_WFL_DIAGNOSTIC']=mode
+        elif mode=='tight':env['RT_STUDIO_TIGHT']='1'
+        elif mode in ('links','fiber','both'):
+            if mode!='links':env['RT_STUDIO_FIBER']='1'
+            if mode!='fiber':env['RT_STUDIO_LINKS']='1'
+        elif mode not in ('base','auto'):env['RT_STUDIO_LOCAL']=mode
+        path=prefix.with_suffix('.log')
+        film.unlink(missing_ok=True)
+        with path.open('wb') as log:
+            with subprocess.Popen(cmd,env=env,stdout=log,stderr=subprocess.STDOUT) as proc:
+                peak=None if stages else wait_peak(proc)
+        text=path.read_text(errors='replace')
+        if proc.returncode:raise RuntimeError(text[-650:])
+        assert 'studio_sources=17 ' in text
+        if mode in ('32','128','inline','lean','tail'):assert f'studio_local={mode}\n' in text
+        if mode=='auto':assert ('studio_local='+env['RT_STUDIO_LOCAL']+'\n') in text
+        if mode=='fiber':assert 'studio_variants=1,0,0' in text
+        if mode=='links':assert 'studio_variants=0,1,0' in text
+        rgb=read_pfm(film)
+        assert rgb.shape==(1080,1920,3) and np.isfinite(rgb).all()
+        if not i:ref=rgb.copy()
+        diff=rgb.astype(float)-ref
+        def numbers(key):return list(map(float,re.search(key+r'=([0-9.,eE+-]+)',text)[1].split(',')))
+        gpu=numbers('studio_stage_bounce_ms' if stages else 'studio_frames_ms')
+        assert len(gpu)==(12 if stages else 6)
+        ms=sum(gpu) if stages else statistics.median(gpu[1:])
+        row=dict(api=api,mode=mode,index=i,gpu=gpu,ms=ms,peak=peak,max_abs=float(abs(diff).max()),rmse=float(np.sqrt(np.mean(diff**2))))
+        prefix.with_suffix('.json').write_text(json.dumps(row))
+        print(api,i,mode,round(ms,2),peak,row['max_abs'],flush=True)

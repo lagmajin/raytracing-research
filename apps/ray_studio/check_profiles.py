@@ -126,6 +126,8 @@ def check():
                 for studio in (True,False):
                     cmd,env=render.command(opts,Path('out.pfm'),studio,inline=inline)
                     assert ('RT_AS_PACK' in env)==(not inline)
+                    expected='32' if api=='dxr' else '128'
+                    assert env.get('RT_STUDIO_LOCAL')==(expected if studio and not inline else None)
                     assert ('--packed-vertices' in cmd)==(studio and not inline and api=='vulkan')
                     assert ('RT_SCENE_POOL' in env)==(not inline and ((api=='dxr') != studio))
         opts.profile='balanced'
