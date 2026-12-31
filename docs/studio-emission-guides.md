@@ -615,3 +615,5 @@ Host executables rebuilt with MSBuild, selected variants compiled via
 the generated DXC/glslang commands. Tested tree coverage in default and
 BFS order and scalar glass measures. No full suite. Issues 138 and sub1
 22 unchanged, sub1 a2a05462 not promoted.
+
+Follow-up: [per-lamp attribution, texture filtering and GGX continuation](studio-lamp-attribution.md).

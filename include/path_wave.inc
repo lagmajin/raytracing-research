@@ -820,19 +820,51 @@ uint wfLampMask(uint root,V p,V dir,uint count) {
     return result;
 }
 #endif
+#ifdef WF_CORRELATED_OPAQUE
+// Fits from ggx_directional.py over the Studio alpha interval [.025,1].
+float wfSmithLoss(float a,float v) {
+    float x=v/(a+v);
+    float p=.18093504+x*(.62809668+x*(-.36765377+x*(-2.25282702+1.84855693*x)));
+    float q=-.04460033+x*(-3.61981609+x*(9.93265022-6.92973570*x));
+    float r=5.09857738+x*(-6.70264012+2.80348253*x);
+    return clamp(x*(p+a*(q+a*(r+a*(-2.18159290+2.26853648*x)))),0.0,.70);
+}
+#ifdef WF_DIRECTIONAL_ALBEDO
+float wfSmithAttenuation(float a,float v,float f0) {
+    float lost=wfSmithLoss(a,v);
+    float num=.8917665+v*(-2.7629966+v*(2.8613654-.9748153*v))
+        +a*(-.4929835+v*(.9454139-.5818575*v)+a*(.4375157-.1490439*v-.2156453*a));
+    float den=1.0+v*(-1.1423359+v*(9.9745548+4.2430091*v))
+        +a*(10.5593146+v*(-14.7001292-54.1598446*v)+a*(9.714475+69.8640886*v-7.8269612*a));
+    float edge=clamp(num/max(den,1e-5),0.0,1.0-lost);
+    return clamp((f0*(1.0-lost)+(1.0-f0)*edge)/(1.0-lost*(f0+(1.0-f0)/21.0)),.001,1.0);
+}
+#endif
+// With visible-normal sampling, G2/G1(view) = 2*N.L / denominator.
+float wfSmithDenominator(float a,float v,float l) {
+    float a2=a*a;
+    float sv=sqrt(a2+(1.0-a2)*v*v);
+    float sl=sqrt(a2+(1.0-a2)*l*l);
+    return max(1e-12,2.0*(l*sv+v*sl)/(v+sv));
+}
+#endif
 V wfMetal(V f0,V view,V lightDir,float alpha,V n) {
     float x=1.0-sqrt(sfClamp(.5+.5*dot(view,lightDir)));
     V white=V(1,1,1);
     V fresnel=f0+(white-f0)*(x*x*x*x*x);
     // Approximate repeated microfacet reflections by a geometric series.
-    // Directional escape fit to separable Smith GGX (ggx_escape.py).
     float a=alpha;
+#ifdef WF_CORRELATED_OPAQUE
+    float loss=wfSmithLoss(a,sfClamp(dot(n,view)));
+#else
+    // Directional escape fit to separable Smith GGX (ggx_escape.py).
     float t=a/max(1e-6,a+sfClamp(dot(n,view)));
     // At alpha=1, E=2*(1-ln 2)/(1+N.V) exactly.
     float loss=a-.61370564*t+(1.0-a)*(
         a*(-1.69171831+a*(1.54320451-.24112296*a))+
         t*(1.11897693+a*(2.22616831-1.28336612*a)
            +t*(-.61022515-.77486266*a+.15568469*t)));
+#endif
     V mean=f0+(white-f0)/21.0;
     return fresnel/(white-mean*clamp(loss,0.0,.70));
 }
@@ -1557,7 +1589,11 @@ V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,V fiberTransmission,uin
     float nv=sfClamp(dot(n,v)), nl=sfClamp(dot(n,l));
     if(nv*nl<=0.0) return V(0,0,0);
     if(finish==3u)
+#ifdef WF_CORRELATED_OPAQUE
+        return c*(wfPdf(n,v,l,finish,rough)*6.28318530718/wfSmithDenominator(rough,nv,nl));
+#else
         return c*(wfPdf(n,v,l,finish,rough)*6.28318530718/(nl+sqrt(rough*rough+(1.0-rough*rough)*nl*nl)));
+#endif
     V b=cross(n,t);
     if(finish==2u) {
         float warp=sfSheen(n,t,v,l), weft=sfSheen(n,b,v,l);
@@ -2998,11 +3034,26 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     // At grazing incidence rough microfacets do not all see the
                     // grazing macro angle. Limit the diffuse attenuation by gloss.
                     float prob=f0+max(0.0,1.0-rough-f0)*x*x*x*x*x;
+#ifdef WF_DIRECTIONAL_ALBEDO
+                    prob=wfSmithAttenuation(rough,1.0-x,f0);
+#endif
                     interfaceF=prob;
+#ifdef WF_LOBE_IMPORTANCE
+                    // Reprice only the continuation draw. Preserve both lobes
+                    // and leave SSS (which can change the hit) untouched.
+                    if(skin==0.0 && prob<1.0) {
+                        float amplitude=max(tint.x,max(tint.y,tint.z));
+                        prob=min(.9,prob/(prob+(1.0-prob)*max(.05,amplitude)));
+                    }
+#endif
                     if(wfRand(lobeSeed)<prob) {
                         finish=3u;
                         tint=V(f0,f0,f0);
                         dielectricWeight=1.0/prob;
+#ifdef WF_LOBE_IMPORTANCE
+                    } else if(prob!=interfaceF) {
+                        dielectricWeight=(1.0-interfaceF)/(1.0-prob);
+#endif
                     }
                 }
             }
@@ -3102,7 +3153,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(!last && (wfResearch()&8192u)!=0u && !studioStats() && (options&32768u)!=0u)
                             wfAcc(wfHistory(size,i),nl>0.0 ? V(1,0,1) : V(1,1,0));
                         if(metal>=0.0) beta=incoming*wfMetal(tint,-d.xyz,nextDir,rough,n);
+#ifdef WF_CORRELATED_OPAQUE
+                        beta*=areaRatio*2.0*nl/wfSmithDenominator(rough,sfClamp(dot(n,-d.xyz)),nl);
+#else
                         beta*=areaRatio*2.0*nl/(nl+sqrt(rough*rough+(1.0-rough*rough)*nl*nl));
+#endif
                     } else if(finish==1u && (wfFlags()&8u)!=0u) {
                         nextDir=a<guide ? wfCoatSample(n,axis,-d.xyz,wfCoatAlpha(tint,rough),a/guide,b)
                                        : wfCosine(n,(a-guide)/(1.0-guide),b);
@@ -3330,6 +3385,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             float treeMode=wfLoad(studioBase).w;
                             bool tree=treeMode>0.0;
                             uint trials=treeMode==1.0 && samples<=8u ? 2u : 1u;
+                            uint selectedLight=0u;
                             V selectedW=V(0,0,0), selectedDir=V(0,0,0);
                             float selectedDist=0.0, selectedScore=0.0, sumScore=0.0;
                             for(uint candidate=0u;candidate<trials;++candidate) {
@@ -3432,12 +3488,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 sumScore+=score;
                                 if(candidate==0u || wfRand(seed)*sumScore<score) {
                                     selectedW=w; selectedDir=dir;
+                                    selectedLight=k;
                                     if(WF_ROUTE==3 || WF_ROUTE==23) bin=k&3u;
                                     if(WF_ROUTE==13) bin=(4u*k)/lightCount;
                                     selectedDist=dist; selectedScore=score;
                                 }
                             }
                             dir=selectedDir;
+                            // Layer attribution, shadow routing and reuse must all
+                            // refer to the winner, even if proposal two lost.
+                            k=selectedLight;
                             dist=selectedDist;
                             w=selectedW;
                             if(trials>1u && selectedScore>0.0)

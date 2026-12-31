@@ -12,7 +12,11 @@ parser.add_argument('--samples',type=int,default=64)
 parser.add_argument('--linear',action='store_true',help='Undenoised scene-linear RGB EXR with full float channels')
 parser.add_argument('--depth',type=int)
 parser.add_argument('--passes',action='store_true',help='raw multilayer EXR for transport comparison')
+parser.add_argument('--light-groups',type=Path,metavar='WFL',
+                    help='with --passes, label each unambiguous Studio lamp for diagnosis')
 args=parser.parse_args()
+if args.light_groups and not args.passes:
+    parser.error('--light-groups requires --passes')
 if args.linear and (args.passes or args.output.suffix.lower()!='.exr'):
     parser.error('--linear requires a single-layer EXR output')
 if args.passes and args.output.suffix.lower()!='.exr':
@@ -67,6 +71,9 @@ if args.passes:
         layer.use_pass_environment=True
 args.output.parent.mkdir(parents=True,exist_ok=True)
 s.render.filepath=str(args.output.resolve())
+if args.light_groups:
+    from blender_light_groups import assign
+    assign(s,bpy.context.evaluated_depsgraph_get(),args.light_groups)
 start=time.perf_counter()
 bpy.ops.render.render(write_still=True)
 info=dict(blender=bpy.app.version_string,devices=devices,samples=s.cycles.samples,

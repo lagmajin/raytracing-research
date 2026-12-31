@@ -29,6 +29,8 @@ guiding.add_argument('--studio-contribution-guides',dest='studio_emission_guides
                      action='store_const',const='contribution',help='Guide by emitted radiance, visibility history and diffuse response')
 parser.add_argument('--studio-hair',action='store_true',help='include evaluated hair in --studio')
 parser.add_argument('--studio-transmission',action='store_true',help='pack image transmission for RT_STUDIO_TRANSMISSION shaders')
+parser.add_argument('--studio-texture-filter',choices=('point','box'),default='box',
+                    help='filter Studio surface maps on integer reductions (default: linear box)')
 parser.add_argument('--studio-glass-normal',action='store_true',help='pack tangent normal XY with roughness for RT_STUDIO_NORMAL')
 parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
 parser.add_argument('--studio-glass',action='store_true',help='approximate camera-visible Light Path glass with smooth transmission')
@@ -359,7 +361,9 @@ with ExitStack() as stack:
                     if args.studio and key[1] and not glass:
                         tag='mapStudio'+str(len(converted))
                         path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
-                        if studio_map(m,path,2048 if m.name in args.studio_detail else 512,emission_guides,tag,args.studio_transmission):
+                        if studio_map(m,path,2048 if m.name in args.studio_detail else 512,
+                                      emission_guides,tag,args.studio_transmission,
+                                      box=args.studio_texture_filter=='box'):
                             converted[key]=tag
                             print('material',tag,'diffuse 1 1 1',file=out)
                             print('albedo-map',tag,path.name,file=out)

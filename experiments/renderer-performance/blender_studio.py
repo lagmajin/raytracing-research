@@ -73,13 +73,42 @@ def studio_lights(scene, camera, graph, path):
             print(*l,file=f)
 
 
-def image_pixels(node,size=512):
+def image_pixels(node,size=512,box=False):
     if not node or node.type!='TEX_IMAGE' or not node.image:
         raise ValueError('expected image')
     img=node.image
     w,h=img.size
+    if not w or not h:
+        raise ValueError('empty image')
     data=np.empty(w*h*4,dtype=np.float32)
     img.pixels.foreach_get(data)
+    if box and w%size==0 and h%size==0 and (w>size or h>size):
+        # Convert before averaging. Use strips to bound temporary storage
+        # even for 4K sources. Nonintegral ratios retain the legacy sampler.
+        result=np.empty((size,size,3),dtype=np.float32)
+        sx,sy=w//size,h//size
+        source_rows=data.reshape(h,w,4)
+        lut=None
+        if not img.is_float and img.colorspace_settings.name=='sRGB':
+            # Blender expands byte pixels by multiplication with float32(1/255).
+            lut=linear_rgb(img,np.arange(256,dtype='f')*np.float32(1/255))
+        step=max(1,262144//(sy*w))
+        for y0 in range(0,size,step):
+            y1=min(size,y0+step)
+            rows=source_rows[y0*sy:y1*sy,:,:3]
+            if lut is not None:
+                rows=lut[np.rint(rows*255).astype(np.uint8)]
+            elif img.is_float:
+                rows=rows.clip(0,1)
+            tiles=rows.reshape(y1-y0,sy,size,sx,3)
+            # Accumulate whole RGB strips with the same per-tile summation order.
+            block=result[y0:y1]
+            block.fill(0)
+            for j in range(sy):
+                for i in range(sx):
+                    block+=tiles[:,j,:,i]
+            block/=sx*sy
+        return result
     y,x=(np.arange(size)*n//size for n in (h,w))
     rgb=data.reshape(h,w,4)[y[:,None],x,:3].clip(0,1)
     return linear_rgb(img,rgb)
@@ -131,6 +160,23 @@ def glass_map(material,path,normal=False):
     return True
 
 
+def active_uv(node):
+    """Only implicit, direct or identity-mapped active UV coordinates."""
+    uv=node.inputs['Vector']
+    mapping=source(uv)
+    if mapping and mapping.type=='MAPPING':
+        if mapping.vector_type not in ('POINT','TEXTURE') or mapping.mute:
+            return False
+        if any(s.is_linked for s in mapping.inputs[1:]) or [tuple(s.default_value) for s in mapping.inputs[1:]]!=[(0,0,0),(0,0,0),(1,1,1)]:
+            return False
+        uv=mapping.inputs[0]
+        if not uv.is_linked:
+            return False  # unconnected Mapping input is a constant, not implicit UV
+    if uv.is_linked and (source(uv).type!='TEX_COORD' or uv.links[0].from_socket.name!='UV'):
+        return False
+    return True
+
+
 def transmission_image(sock,size):
     """Support active UV image weights, optionally inverted with constant Fac."""
     node=source(sock)
@@ -141,23 +187,17 @@ def transmission_image(sock,size):
         node=source(sock)
     if not node or node.type!='TEX_IMAGE' or node.mute or not node.image or sock.links[0].from_socket.name!='Color':
         return None
-    uv=node.inputs['Vector']
-    mapping=source(uv)
-    if mapping and mapping.type=='MAPPING':
-        if any(s.is_linked for s in mapping.inputs[1:]) or [tuple(s.default_value) for s in mapping.inputs[1:]]!=[(0,0,0),(0,0,0),(1,1,1)]:
-            return None
-        uv=mapping.inputs[0]
-    if uv.is_linked and (source(uv).type!='TEX_COORD' or uv.links[0].from_socket.name!='UV'):
+    if not active_uv(node):
         return None
     v=image_pixels(node,size)@np.array([.2126,.7152,.0722],dtype='f')
     return np.clip(v+fac*(1-2*v),0,1)
 
 
-def studio_map(material,path,size=512,guides=None,tag=None,transmission=False):
+def studio_map(material,path,size=512,guides=None,tag=None,transmission=False,box=False):
     if size not in (512,1024,2048):
         raise ValueError('unsupported Studio tile size')
     def sample(node):
-        return image_pixels(node,size)
+        return image_pixels(node,size,box)
 
     nodes=material.node_tree.nodes
     output=next((n for n in nodes if n.type=='OUTPUT_MATERIAL' and n.is_active_output
@@ -189,7 +229,7 @@ def studio_map(material,path,size=512,guides=None,tag=None,transmission=False):
     atlas[size:,:size]=base
     emit=next((n for n in nodes if n.type=='EMISSION'),None)
     if emit and source(emit.inputs[0]):
-        atlas[size:,size:]=sample(source(emit.inputs[0]))*(emit.inputs[1].default_value/4)
+        atlas[size:,size:]=image_pixels(source(emit.inputs[0]),size)*(emit.inputs[1].default_value/4)
         if guides is not None:
             guides.register(tag,atlas[size:,size:])
     for i,key in enumerate(('Roughness','Metallic','Subsurface Weight')):
@@ -232,12 +272,16 @@ def studio_map(material,path,size=512,guides=None,tag=None,transmission=False):
         if (normal and normal.type=='NORMAL_MAP' and normal.space=='TANGENT'
                 and not normal.mute and not normal.uv_map and not normal.inputs['Strength'].is_linked):
             tex=source(normal.inputs['Color'])
-            if tex and tex.type=='TEX_IMAGE' and tex.image and not tex.inputs['Vector'].is_linked:
+            if (tex and tex.type=='TEX_IMAGE' and tex.image and not tex.mute
+                    and normal.inputs['Color'].links[0].from_socket.name=='Color'
+                    and tex.projection=='FLAT' and active_uv(tex)):
                 strength=normal.inputs['Strength'].default_value
                 vector=(2*sample(tex)-1)*strength
                 vector[:,:,2]+=1-strength
                 vector/=np.maximum(np.linalg.norm(vector,axis=2,keepdims=True),1e-8)
                 extra[:,:,1:]=.5+.5*vector[:,:,:2]
+                # Both GPU glassNormal implementations already undo OBJ's
+                # reversed V axis. Keep Blender's tangent-space Y unchanged.
     with path.open('wb') as f:
         f.write(f'PF\n{2*size} {2*size}\n-1.0\n'.encode())
         atlas.clip(0,1).tofile(f)
