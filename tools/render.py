@@ -208,6 +208,13 @@ def command(a,film,studio,*,inline=False,feedback=None):
         if memory in ('release','all','lean'):
             env.update(RT_STAGE_RELEASE='1',RT_RETIRE_SCRATCH='1')
             if '--pipeline-setup' not in cmd:cmd.append('--pipeline-setup')
+    fiber=getattr(a,'fiber_shadow','default')
+    if fiber!='default':
+        if (not studio or inline or study or aux or a.guides or a.backend not in ('dxr','vulkan')
+                or getattr(a,'profile','production')!='production' or getattr(a,'cuda_oidn',False)
+                or getattr(a,'capture',False) or route!='base'):
+            raise ValueError('Fiber shadows require offline Production WFL GPU beauty')
+        env['RT_STUDIO_LOCAL']=fiber
     return cmd,env
 
 
@@ -234,6 +241,8 @@ def main():
     p.add_argument('output',type=Path,help='linear .pfm or display .png')
     p.add_argument('--backend',choices=['cpu','dxr','vulkan'],default='cpu')
     p.add_argument('--profile',choices=studio_profiles.PROFILES,default='production')
+    p.add_argument('--fiber-shadow',choices=['default','transmit','knots','tau16','tau10','light','tau16-light','tau-safe'],
+                   default='default',help='Studio shadow experiments. knots and tau modes approximate visibility.')
     p.add_argument('--route',choices=studio_profiles.ROUTES,default='base')
     p.add_argument('--path-study',choices=['base','split','gi','both','reservoir','hybrid','reuse','thin','tiles','residual','autogi','segment','cost'],
                    help='experimental adaptive local GPU paths, without NTC or Studio glass/indirect filter')

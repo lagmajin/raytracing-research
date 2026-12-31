@@ -42,7 +42,7 @@ def wait_peak(proc):
 scene=Path(sys.argv[1]).resolve(strict=True)
 out=Path(sys.argv[2])
 out.mkdir(exist_ok=True,parents=True)
-if sys.argv[3] not in ('stages','resident') or sys.argv[4:5]!=['base']:
+if sys.argv[3] not in ('stages','resident') or sys.argv[4:5] not in (['base'],['auto']):
     raise ValueError('Expected scene directory stages|resident base [variants...]')
 stages=sys.argv[3]=='stages'
 modes=sys.argv[4:]
@@ -52,12 +52,14 @@ for api in ('dxr','vulkan'):
         film=prefix.with_suffix('.pfm')
         a=SimpleNamespace(scene=scene,build=None,backend=api,guides=None,spp=12,seed=42,depth=4,
             gpu_memory='auto',scene_memory='auto')
+        if mode in ('transmit','knots','tau16','tau10','light','tau16-light','tau-safe'):
+            a.fiber_shadow=mode
         cmd,env=command(a,film,True)
         # Keep the reference fixed even after enabling tuned dispatch in Auto.
         for key in ('RT_WFL_DIAGNOSTIC','RT_WFL_LAST','RT_STUDIO_STAGES','RT_STUDIO_TIGHT',
                     'RT_STUDIO_FIBER','RT_STUDIO_LINKS'):
             env.pop(key,None)
-        if mode!='auto':env.pop('RT_STUDIO_LOCAL',None)
+        if mode!='auto' and not hasattr(a,'fiber_shadow'):env.pop('RT_STUDIO_LOCAL',None)
         env['RT_STUDIO_TIMING']='1'
         if stages:env.update(RT_STUDIO_STAGES='1',RT_WFL_LAST='1',RT_STUDIO_FRAMES='6')
         else:env['RT_STUDIO_FRAMES']='6'
@@ -68,7 +70,7 @@ for api in ('dxr','vulkan'):
         elif mode in ('links','fiber','both'):
             if mode!='links':env['RT_STUDIO_FIBER']='1'
             if mode!='fiber':env['RT_STUDIO_LINKS']='1'
-        elif mode not in ('base','auto'):env['RT_STUDIO_LOCAL']=mode
+        elif mode not in ('base','auto') and not hasattr(a,'fiber_shadow'):env['RT_STUDIO_LOCAL']=mode
         path=prefix.with_suffix('.log')
         film.unlink(missing_ok=True)
         with path.open('wb') as log:
@@ -77,7 +79,7 @@ for api in ('dxr','vulkan'):
         text=path.read_text(errors='replace')
         if proc.returncode:raise RuntimeError(text[-650:])
         assert 'studio_sources=17 ' in text
-        if mode in ('32','128','inline','lean','tail'):assert f'studio_local={mode}\n' in text
+        if hasattr(a,'fiber_shadow') or mode in ('32','128','inline','lean','tail'):assert f'studio_local={mode}\n' in text
         if mode=='auto':assert ('studio_local='+env['RT_STUDIO_LOCAL']+'\n') in text
         if mode=='fiber':assert 'studio_variants=1,0,0' in text
         if mode=='links':assert 'studio_variants=0,1,0' in text

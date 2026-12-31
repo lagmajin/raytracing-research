@@ -16,6 +16,12 @@ struct LocalStudy {
     unsigned route=0,rows=8;
     bool tiledRays() const { return route==14 || route==15; }
     unsigned mask=0;
+    void hairProfile(bool quality,unsigned shadowRows,unsigned& planes) {
+        if(route<19) return;
+        if(!quality || planes!=1) throw std::runtime_error("Fiber profiles require quality glass and indirect history");
+        rows=shadowRows;
+        if(route==19 || route==20) planes+=route==19 ? 2u : 3u;
+    }
     bool fused(unsigned bounce) const { return bounce<32 && ((mask>>bounce)&1u); }
     bool inlineShadow(unsigned bounce,bool last) const { return fused(bounce) || route==7 || (route==8 && last); }
     void configure(bool local) {
@@ -58,6 +64,12 @@ struct LocalStudy {
         else if(name=="lean") route=6;
         else if(name=="inline") route=7;
         else if(name=="tail") route=8;
+        else if(name=="transmit") route=19;
+        else if(name=="knots") route=20;
+        else if(name=="tau16") route=21;
+        else if(name=="tau10") route=22;
+        else if(name=="tau16-light") route=23;
+        else if(name=="tau-safe") route=24;
         else if(name=="32") rows=4;
         else if(name=="128") rows=16;
         else if(name!="64") throw std::runtime_error("Invalid RT_STUDIO_LOCAL");

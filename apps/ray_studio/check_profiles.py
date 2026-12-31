@@ -130,6 +130,17 @@ def check():
                     assert env.get('RT_STUDIO_LOCAL')==(expected if studio and not inline else None)
                     assert ('--packed-vertices' in cmd)==(studio and not inline and api=='vulkan')
                     assert ('RT_SCENE_POOL' in env)==(not inline and ((api=='dxr') != studio))
+            for option in ('transmit','knots','light','tau16','tau10','tau16-light','tau-safe'):
+                opts.fiber_shadow=option
+                cmd,env=render.command(opts,Path('out.pfm'),True)
+                assert env['RT_STUDIO_LOCAL']==option
+                for studio,inline in ((True,True),(False,False)):
+                    try:
+                        render.command(opts,Path('out.pfm'),studio,inline=inline)
+                    except ValueError:
+                        continue
+                    raise AssertionError('unsupported hair experiment')
+            del opts.fiber_shadow
         opts.profile='balanced'
         del opts.gpu_memory
         import json

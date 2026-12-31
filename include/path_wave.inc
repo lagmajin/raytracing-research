@@ -950,7 +950,7 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
             float depthT=wfFiberRoot(o,d,f.p,f.u,f.v,limit,f.uv0.x);
             if(depthT>0.0) {
                 if(shadow) {
-                    if((wfResearch()&16384u)!=0u) {
+                    if(WF_ROUTE==20 || (wfResearch()&16384u)!=0u) {
                         h.w=h.w==0.0 ? depthT : min(h.w,depthT);
                         a.w=max(a.w,depthT);
                     }
@@ -1006,7 +1006,7 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
             float depthT=wfFiberRoot(o,d,f.a.xyz,f.b.xyz-f.a.xyz,f.c.xyz-f.a.xyz,limit,f.normal.x);
             if(depthT>0.0) {
                 if(shadow) {
-                    if((wfResearch()&16384u)!=0u) {
+                    if(WF_ROUTE==20 || (wfResearch()&16384u)!=0u) {
                         h.w=h.w==0.0 ? depthT : min(h.w,depthT);
                         a.w=max(a.w,depthT);
                     }
@@ -1604,6 +1604,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     }
     // Continue every random dimension through the frame boundary. Keep
     // the local sample count for normalization and the retirement passes.
+    // Clear ownership in the preceding shade dispatch, before queue remapping.
+    if((WF_ROUTE==19 || WF_ROUTE==20) && phase==1u && bounce==0u && sampleNo==0u && live)
+        wfStore(wfHistory(size,i)+size,F(0,0,0,0));
     sampleNo+=studioFrame()*samples;
 #ifdef WF_DI_RETRY
     // Keep physical dispatch headers separate from logical frame time.
@@ -2021,6 +2024,55 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
+                if(WF_ROUTE>=19 && WF_ROUTE<=24) {
+                    F flux=wfLoad(weightSlot+i);
+                    V tr=V(1,1,1);
+                    bool reused=false;
+                    uint row=wfHistory(size,i)+size;
+                    V emitter=o.xyz+direction*o.w;
+                    if(WF_ROUTE==19 || WF_ROUTE==20) {
+                        F anchor=wfLoad(row);
+                        if(anchor.w>0.0) {
+                            F ray=wfLoad(row+size);
+                            if(WF_ROUTE==19) {
+                                // Only identical segments, never a quantized visibility decision.
+                                reused=anchor.w==o.w && anchor.x==o.x && anchor.y==o.y && anchor.z==o.z && ray.x==direction.x && ray.y==direction.y && ray.z==direction.z;
+                                if(reused) tr=V(ray.w,ray.w,ray.w);
+                            } else {
+                                F z=wfLoad(row+2u*size);
+                                // Sparse two-knot light-space map, private per path lane.
+                                // No extrapolation beyond the tested receiver or through the bundle.
+                                reused=o.w<=anchor.w && distance(emitter,anchor.xyz)<.002 &&
+                                    distance(direction,ray.xyz)*o.w<.001 && (o.w<z.x-.001 || o.w>z.y+.001);
+                                if(reused && o.w>z.y) tr=V(ray.w,ray.w,ray.w);
+                            }
+                        }
+                    }
+                    if(!reused) {
+                        F nearHit,farHit; uint slot;
+                        float commonT=(wfFlags()&4096u)!=0u ? .909*wfLoad(studioBase+1023u).y : 0.0;
+                        // T=exp(-tau). Only stop for a known contractive achromatic medium.
+                        float cutoff=WF_ROUTE==21 || WF_ROUTE==23 ? 1.0/65536.0 : WF_ROUTE==22 ? 1.0/1024.0 : -1.0;
+                        if(WF_ROUTE==24) {
+                            // Limit the omitted addend to < 1/4 ULP of both FP32 sums.
+                            // A zero channel forces traversal down to zero transmittance.
+                            V budget=abs(wfLoad(i).xyz);
+                            if(bounce>0u) budget=min(budget,abs(wfLoad(wfHistory(size,i)).xyz));
+                            V bound=(budget*(1.0/67108864.0))/max(abs(flux.xyz),V(1e-20,1e-20,1e-20));
+                            cutoff=min(.001,min(bound.x,min(bound.y,bound.z)));
+                        }
+                        if(commonT<=0.0 || commonT>=1.0) cutoff=-1.0;
+                        if(wfNative(o.xyz,direction,o.w,true,commonT,cutoff,nearHit,farHit,slot)) return;
+                        tr=nearHit.xyz;
+                        if((WF_ROUTE==19 || WF_ROUTE==20) && tr.x<1.0 && tr.x==tr.y && tr.x==tr.z) {
+                            wfStore(row,F(WF_ROUTE==19 ? o.xyz : emitter,o.w));
+                            wfStore(row+size,F(direction,tr.x));
+                            if(WF_ROUTE==20) wfStore(row+2u*size,F(o.w-farHit.w,o.w-nearHit.w,0,0));
+                        }
+                    }
+                    wfAdd(size,i,tr*flux.xyz,bounce,flux.w);
+                    return;
+                }
                 if(WF_ROUTE>=6 && WF_ROUTE<=8) {
                     F energy=wfLoad(weightSlot+i);
                     V tr=wfNativeShadow(o.xyz,direction,o.w,studioBase,wfFiberThreshold(i,sampleNo,bounce));
@@ -2689,7 +2741,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 sumScore+=score;
                                 if(candidate==0u || wfRand(seed)*sumScore<score) {
                                     selectedW=w; selectedDir=dir;
-                                    if(WF_ROUTE==3) bin=k&3u;
+                                    if(WF_ROUTE==3 || WF_ROUTE==23) bin=k&3u;
                                     if(WF_ROUTE==13) bin=(4u*k)/lightCount;
                                     selectedDist=dist; selectedScore=score;
                                 }

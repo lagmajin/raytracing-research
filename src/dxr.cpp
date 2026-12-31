@@ -2848,8 +2848,10 @@ int main(int argc,char** argv) {
         const bool byDepth=standardStudio && depth>1 && std::getenv("RT_STUDIO_BOUNCE");
         wave_studio::LocalStudy localStudy;
         localStudy.configure((standardStudio || qualityStudio) && !(pathFlags&2u));
-        if(qualityStudio && localStudy.route && (localStudy.route<6 || localStudy.route>8))
+        if(qualityStudio && localStudy.route && localStudy.route!=3 && localStudy.route<19 && (localStudy.route<6 || localStudy.route>8))
             throw std::runtime_error("Unsupported quality Studio shader route");
+        if(localStudy.route>=19 && !qualityStudio) throw std::runtime_error("Expected quality glass");
+        if(qualityStudio && (localStudy.route==3 || localStudy.route>=19)) localStudy.rows=4;
         const std::string depthMode=byDepth ? std::getenv("RT_STUDIO_BOUNCE") : "";
         if(standardStudio || qualityStudio) std::cerr<<"studio_variants="<<preFiber<<","<<treeLinks<<","<<byDepth<<"\n";
         std::string lanePrefix;
@@ -3000,6 +3002,10 @@ int main(int argc,char** argv) {
             if(j==1 && localStudy.route>=6 && localStudy.route<=8) key="l6";
             if(j==0 && !primaryOnly && localStudy.route && localStudy.route!=6) key="r"+std::to_string(localStudy.route);
             if(j==1 && localStudy.rows!=8) key="s"+std::to_string(localStudy.rows);
+            if(localStudy.route>=19) {
+                if(j==1) key="a"+std::to_string(localStudy.route);
+                else if(localStudy.route==21 || localStudy.route==22 || localStudy.route==24) key="1";
+            }
             auto code=loadComputeBinary(pathPrefix+(j==0 ? lanePrefix : "")+key);
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature=rootSig.Get();
@@ -3098,6 +3104,7 @@ int main(int argc,char** argv) {
         }
         unsigned liveSample=0;
         wave_studio::Sequence studioSequence(pathFlags);
+        localStudy.hairProfile(qualityStudio,4,studioSequence.planes);
         if(laneMode==4) {
             if(studioSequence.planes!=1 || (studioSequence.tag&65536u) || uint64_t(spp)*depth>255)
                 throw std::runtime_error("Lane counts require exclusive diagnostic storage");

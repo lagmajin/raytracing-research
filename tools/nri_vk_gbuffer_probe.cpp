@@ -661,6 +661,9 @@ public:
             !(sampling_.pathOptions&2u) && (std::string(wave_studio::suffix(sampling_.pathOptions))==".wave" ||
             std::string(wave_studio::suffix(sampling_.pathOptions))==".wave.qualityglass"));
         sequence_=wave_studio::Sequence(sampling_.pathOptions);
+        const bool qualityHair=std::string(wave_studio::suffix(sampling_.pathOptions))==".wave.qualityglass";
+        sampling_.localStudy.hairProfile(qualityHair,16,sequence_.planes);
+        if(qualityHair && sampling_.localStudy.route==3) sampling_.localStudy.rows=16;
         if(std::strcmp(wave_studio::suffix(sampling_.pathOptions),".wave")!=0)
             sampling_.studioWave=sampling_.studioPartition=false;
         sampling_.studioBallot &= sampling_.studioWave && !sampling_.studioSM && !sampling_.studioClusters;
