@@ -14,7 +14,16 @@
 namespace wave_studio {
 // Partition only the native strand suffix. Keep each leaf contiguous so a
 // TLAS custom index plus the local primitive ID addresses its shading data.
-constexpr unsigned fiberLeaf=4096;
+inline unsigned fiberLeaf() {
+    static const unsigned leaf=[] {
+        const char* raw=std::getenv("RT_FIBER_LEAF");
+        if(!raw) return 4096u;
+        for(unsigned n=512;n<=32768;n*=2)
+            if(std::to_string(n)==raw) return n;
+        throw std::runtime_error("Invalid RT_FIBER_LEAF");
+    }();
+    return leaf;
+}
 inline bool fiberForest(){return std::getenv("RT_FIBER_FOREST")!=nullptr;}
 inline bool compareFibers(){
     const char* mode=std::getenv("RT_STUDIO_LOCAL");
@@ -30,7 +39,8 @@ inline bool fastFiber(){
 }
 template<class It,class Center>
 void splitFibers(It first,It last,Center center) {
-    if(last-first<=fiberLeaf) return;
+    const auto leaf=fiberLeaf();
+    if(last-first<=leaf) return;
     double widest=-1;
     int axis=0;
     for(int k=0;k<3;++k) {
@@ -38,7 +48,7 @@ void splitFibers(It first,It last,Center center) {
         double extent=center(*ends.second,k)-center(*ends.first,k);
         if(extent>widest) {widest=extent; axis=k;}
     }
-    auto mid=first+((last-first+fiberLeaf-1)/fiberLeaf/2)*fiberLeaf;
+    auto mid=first+((last-first+leaf-1)/leaf/2)*leaf;
     std::nth_element(first,mid,last,[&](const auto& a,const auto& b){return center(a,axis)<center(b,axis);});
     splitFibers(first,mid,center);
     splitFibers(mid,last,center);

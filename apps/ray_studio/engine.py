@@ -247,10 +247,12 @@ def render(source, opts, emit, preview=False, session=None):
                 cmd.extend(['--profile',profile])
                 fiber=opts.get('fiber_shadow','default')
                 if profile=='production' and api!='cpu' and path.with_suffix('.wfl').is_file():
+                    if api=='vulkan' and opts.get('gpu_schedule')=='serialized':
+                        cmd.append('--serialize-gpu')
                     if fiber!='default':
                         cmd.extend(['--fiber-shadow',fiber])
-                    if opts.get('fiber_blas')=='spatial' or (opts.get('fiber_blas')=='auto' and api=='dxr'):
-                        cmd.extend(['--fiber-blas','spatial'])
+                    if opts.get('fiber_blas') in ('auto','spatial'):
+                        cmd.extend(['--fiber-blas',opts['fiber_blas']])
                 if profile=='custom':
                     cmd.extend(['--route',opts.get('route','base')])
             if collect:

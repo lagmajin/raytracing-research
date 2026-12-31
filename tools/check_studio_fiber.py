@@ -1,0 +1,27 @@
+from studio_fiber import choose, load_class
+
+
+def sample(mode, ms, other=0, error=0):
+    return dict(mode=mode, ms=ms, loads=[[95-other,other]]*10, gpu=[ms]*6,max_abs=error)
+
+
+def test():
+    ref = [sample('selected',220),sample('selected',221)]
+    fast = [sample('leaf4096',199),sample('leaf4096',201)]
+    assert choose(ref+fast,'vulkan')==4096
+    assert choose(ref+fast,'dxr') is None
+    assert choose(ref+fast+[sample('leaf4096',190,error=1e-7)],'vulkan') is None
+    assert choose(ref+fast[:1],'vulkan') is None
+    assert choose(ref+[sample('leaf4096',180,35)]*2,'vulkan') is None
+    assert choose(ref+fast+[sample('selected',400,35),sample('leaf4096',450,35)],'vulkan') is None
+    assert choose(fast+[sample('leaf2048',170)]*2,'dxr')==2048
+    row = sample('selected',210)
+    row['gpu'][2]=480
+    assert load_class(row) is None
+    row = sample('selected',210)
+    row['loads']=[]
+    assert load_class(row) is None
+
+
+if __name__=='__main__':
+    test()

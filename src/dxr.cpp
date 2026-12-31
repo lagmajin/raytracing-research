@@ -2537,7 +2537,7 @@ int main(int argc,char** argv) {
                 addInstance(blas(hg),hairBase);
                 instances.back().InstanceMask=1;
             }
-            const UINT batch=wave_studio::fiberForest()?wave_studio::fiberLeaf:UINT(hairBounds.size());
+            const UINT batch=wave_studio::fiberForest()?wave_studio::fiberLeaf():UINT(hairBounds.size());
             for(UINT j=0;j<hairBounds.size();j+=batch) {
                 hg.AABBs.AABBCount=std::min(batch,UINT(hairBounds.size())-j);
                 hg.AABBs.AABBs.StartAddress=hb->GetGPUVirtualAddress()+j*sizeof(hairBounds[0]);

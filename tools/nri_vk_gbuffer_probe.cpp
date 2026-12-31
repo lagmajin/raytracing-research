@@ -2378,7 +2378,7 @@ private:
                 plan.instances.push_back({split,1,{}});
                 plan.meshes.push_back({split,count});
             }
-            const uint32_t batch=wave_studio::fiberForest()?wave_studio::fiberLeaf:count;
+            const uint32_t batch=wave_studio::fiberForest()?wave_studio::fiberLeaf():count;
             for(uint32_t j=0;j<count;j+=batch) {
                 plan.instances.push_back({split+j,uint32_t(plan.meshes.size()),{}});
                 plan.meshes.push_back({split+j,std::min(batch,count-j)});

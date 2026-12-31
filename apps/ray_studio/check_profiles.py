@@ -235,6 +235,7 @@ def check():
         assert app.settings()['profile']=='production'
         assert app.settings()['gpu_memory']=='auto'
         assert app.settings()['fiber_shadow']=='auto'
+        assert app.settings()['gpu_schedule']=='independent'
         assert app.settings()['fiber_blas']=='auto'
         app.values['fiber_blas'].set('spatial')
         assert app.settings()['fiber_blas']=='spatial'

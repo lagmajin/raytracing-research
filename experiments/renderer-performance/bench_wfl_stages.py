@@ -13,7 +13,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools'))
 from render import command, read_pfm
 import ctypes as ct
 
-def wait_peak(proc):
+def wait_peak(proc,loads):
     """Sample WDDM dedicated usage across this process's adapters."""
     pdh=ct.WinDLL('pdh')
     query,counter=ct.c_void_p(),ct.c_void_p()
@@ -25,6 +25,9 @@ def wait_peak(proc):
         if pdh.PdhAddEnglishCounterW(query,key,0,ct.byref(counter)):raise OSError(key)
         buf=ct.create_string_buffer(262144)
         prefix=f'pid_{proc.pid}_'
+        engines=ct.c_void_p()
+        monitor=not pdh.PdhAddEnglishCounterW(query,r'\GPU Engine(*)\Utilization Percentage',0,ct.byref(engines))
+        last=0
         peak=0
         while proc.poll() is None:
             size,n=ct.c_uint32(len(buf)),ct.c_uint32()
@@ -33,6 +36,18 @@ def wait_peak(proc):
                 items=ct.cast(buf,ct.POINTER(Item))
                 peak=max(peak,sum(items[j].value for j in range(n.value)
                                    if items[j].status<=1 and items[j].name.startswith(prefix)))
+            if monitor and time.monotonic()-last>.09:
+                last=time.monotonic()
+                size,n=ct.c_uint32(len(buf)),ct.c_uint32()
+                if not pdh.PdhGetFormattedCounterArrayW(engines,0x400,ct.byref(size),ct.byref(n),buf):
+                    items=ct.cast(buf,ct.POINTER(Item))
+                    pairs=[(items[j].name,items[j].value) for j in range(n.value)
+                           if items[j].status<=1 and items[j].value and items[j].name]
+                    own=[(v,k.split('_luid_',1)[-1]) for k,v in pairs if k.startswith(prefix)]
+                    if own:
+                        busy,engine=max(own)
+                        other=sum(v for k,v in pairs if not k.startswith(prefix) and k.endswith(engine))
+                        loads.append([busy,other])
             time.sleep(.01)
         if not peak:raise RuntimeError('No process GPU memory samples')
         return peak
@@ -46,7 +61,13 @@ if sys.argv[3] not in ('stages','resident') or sys.argv[4:5] not in (['base'],['
     raise ValueError('Expected scene directory stages|resident base [variants...]')
 stages=sys.argv[3]=='stages'
 modes=sys.argv[4:]
+calibrate=modes[-1:] == ['--calibrate']
+if calibrate:
+    modes.pop()
+    if stages or modes[0]!='selected' or any(m!='selected' and not re.fullmatch('leaf(512|1024|2048|4096|8192|16384|32768)',m) for m in modes):
+        raise ValueError('Calibration requires resident selected and leaf sizes')
 for api in ('dxr','vulkan'):
+    records=[]
     for i,mode in enumerate(modes):
         prefix=out/f'{api}-{i}-{mode}'
         film=prefix.with_suffix('.pfm')
@@ -54,7 +75,12 @@ for api in ('dxr','vulkan'):
             gpu_memory='auto',scene_memory='auto')
         if mode in ('transmit','knots','tau16','tau10','light','tau16-light','tau-safe','shared-dsm','bundle','pixel','stable','bundle-stable','axis','axis-stable','direct-cell','optical'):
             a.fiber_shadow=mode
-        if mode=='selected':a.fiber_shadow='auto'
+        if mode in ('selected','calibrated'):a.fiber_shadow='auto'
+        if mode=='calibrated':a.fiber_blas='auto'
+        if mode.startswith('leaf'):
+            a.fiber_blas='spatial'
+            a.fiber_shadow='auto'
+            a.fiber_leaf=int(mode[4:])
         if mode.startswith('forest'):
             a.fiber_blas='contiguous' if 'linear' in mode else 'spatial'
             a.fiber_shadow={'forest':'auto','forest-linear':'auto','forest-linear-optical':'optical','forest-optical':'optical','forest-axis':'axis','forest-axis-stable':'axis-stable'}[mode]
@@ -80,16 +106,17 @@ for api in ('dxr','vulkan'):
         elif mode not in ('base','auto') and not hasattr(a,'fiber_shadow'):env['RT_STUDIO_LOCAL']=mode
         path=prefix.with_suffix('.log')
         film.unlink(missing_ok=True)
+        loads=[]
         with path.open('wb') as log:
             with subprocess.Popen(cmd,env=env,stdout=log,stderr=subprocess.STDOUT) as proc:
-                peak=None if stages else wait_peak(proc)
+                peak=None if stages else wait_peak(proc,loads)
         text=path.read_text(errors='replace')
         if proc.returncode:raise RuntimeError(text[-650:])
         assert 'studio_sources=17 ' in text
-        if mode.startswith(('forest','compare-')):
+        if mode.startswith(('forest','compare-','leaf')):
             assert 'fiber_blas=' in text
             assert 'studio_local='+env['RT_STUDIO_LOCAL']+'\n' in text
-        elif mode=='selected':assert 'studio_local='+('stable' if api=='dxr' else '128')+'\n' in text
+        elif mode in ('selected','calibrated'):assert 'studio_local='+('stable' if api=='dxr' else '128')+'\n' in text
         elif hasattr(a,'fiber_shadow') or mode in ('32','128','inline','lean','tail'):assert f'studio_local={mode}\n' in text
         if mode=='auto':assert ('studio_local='+env['RT_STUDIO_LOCAL']+'\n') in text
         if mode=='fiber':assert 'studio_variants=1,0,0' in text
@@ -126,6 +153,11 @@ for api in ('dxr','vulkan'):
         gpu=numbers('studio_stage_bounce_ms' if stages else 'studio_frames_ms')
         assert len(gpu)==(12 if stages else 6)
         ms=sum(gpu) if stages else statistics.median(gpu[1:])
-        row=dict(api=api,mode=mode,index=i,gpu=gpu,ms=ms,peak=peak,max_abs=float(abs(diff).max()),rmse=float(np.sqrt(np.mean(diff**2))))
+        row=dict(loads=loads,blas=int(re.search(r"fiber_blas=(\d+)",text)[1]) if "fiber_blas=" in text else 0,api=api,mode=mode,index=i,gpu=gpu,ms=ms,peak=peak,max_abs=float(abs(diff).max()),rmse=float(np.sqrt(np.mean(diff**2))))
+        records.append(row)
         prefix.with_suffix('.json').write_text(json.dumps(row))
         print(api,i,mode,round(ms,2),peak,row['max_abs'],flush=True)
+
+    if calibrate:
+        import studio_fiber
+        print('calibration', api, studio_fiber.save(a,records),flush=True)
