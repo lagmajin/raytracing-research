@@ -1665,8 +1665,10 @@ int main(int argc,char** argv) {
         };
         PackedRecords packed;
         packed.read(scene,"faces-dx-1",compactFaces,quads,quads.size());
+        ShadowCandidates candidates;
         size_t originalPrimitive=0;
         for(const auto& p:scene.primitives) {
+            if(candidates.fused) candidates.visit(scene,unsigned(originalPrimitive));
             if(p.shape!=Shape::Sphere) {
                 auto id=faces.append(p);
                 if(!packed.hit) {
@@ -3186,7 +3188,7 @@ int main(int argc,char** argv) {
         } else if(varianceGuard) { zero[8]=128; zero[10]=1; }
         if(study && std::getenv("RT_SHADOW8")) {
             if(spp*depth>128) throw std::runtime_error("shadow8 cursor overlap");
-            auto words=shadowEight(scene);
+            auto words=shadowEight(scene,false,&candidates);
             std::copy(words.begin(),words.end(),zero.begin()+8+12*spp*depth+256);
         }
         auto counterInit=d.upload(zero.data(),headerBytes);

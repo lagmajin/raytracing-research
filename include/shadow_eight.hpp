@@ -29,12 +29,19 @@ inline Vec shadowFrame(Vec v,unsigned code) {
         default:return v;
     }
 }
-inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false) {
-    const auto start=std::chrono::steady_clock::now();
+struct ShadowCandidates {
+    using Clock=std::chrono::steady_clock;
+    Clock::time_point first;
+    double span=0;
+    bool fused;
+    explicit ShadowCandidates(bool cpu=false) {
+        auto mode=std::getenv(cpu?"RT_CPU_SHADOW8":"RT_SHADOW8");
+        fused=mode && (std::string(mode)=="inline" || std::string(mode)=="inline_split");
+    }
     struct Face { Vec p,u,v; double area; unsigned id; Vec center() const {return p+(u+v)*(1./3.);} };
     std::vector<Face> faces;
-    auto less=[](const Face& a,const Face& b){return a.area>b.area;};
-    auto add=[&](Face a) {
+    static bool less(const Face& a,const Face& b){return a.area>b.area;};
+    void add(Face a) {
         if(!(a.area>1e-12) || !std::isfinite(a.area)) return;
         if(faces.size()==64) {
             if(a.area<=faces.front().area) return;
@@ -44,6 +51,22 @@ inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false) {
         faces.push_back(a);
         std::push_heap(faces.begin(),faces.end(),less);
     };
+
+    void visit(const Scene& s,unsigned id) {
+        if(fused) {
+            if(!id) first=Clock::now();
+            if(id+1==s.primitives.size()) span=std::chrono::duration<double,std::milli>(Clock::now()-first).count();
+        }
+        const auto& p=s.primitives[id];
+        if(p.shape==Shape::Sphere || s.materials[p.material].kind!=Kind::Diffuse) return;
+        double a=length(cross(p.u,p.v));
+        add({p.p,p.u,p.v,a,id});
+        if(p.shape==Shape::Quad) add({p.p+p.u+p.v,p.u*(-1.),p.v*(-1.),a,id});
+    }
+};
+inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false,ShadowCandidates* collected=nullptr) {
+    using Face=ShadowCandidates::Face;
+    const auto start=std::chrono::steady_clock::now();
     const char* mode=std::getenv(cpu?"RT_CPU_SHADOW8":"RT_SHADOW8");
     if(!mode) return {};
     const bool packed=mode[0]=='q';
@@ -52,15 +75,44 @@ inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false) {
     const unsigned stride=packed?18:48;
     std::vector<uint32_t> words(1+9*stride+64*9);
     if(!s.opacityPixels.empty()) return words;
-    for(unsigned id=0;id<s.primitives.size();++id) {
-        const auto& p=s.primitives[id];
-        if(p.shape==Shape::Sphere || s.materials[p.material].kind!=Kind::Diffuse) continue;
-        double a=length(cross(p.u,p.v));
-        add({p.p,p.u,p.v,a,id});
-        if(p.shape==Shape::Quad) add({p.p+p.u+p.v,p.u*(-1.),p.v*(-1.),a,id});
-    }
+    ShadowCandidates local(cpu);
+    bool integrated=collected && collected->fused;
+    if(!integrated) for(unsigned id=0;id<s.primitives.size();++id) local.visit(s,id);
+    auto& faces=integrated?collected->faces:local.faces;
+    std::fprintf(stderr,"loop_span_ms=%.6f ",integrated?collected->span:0.);
+    std::fprintf(stderr,"integrated=%d ",int(integrated));
     if(faces.size()!=64) return words;
     auto layoutStart=std::chrono::steady_clock::now();
+    // Duplicate only bounds. Keep the original witness for both halves.
+    Face original[8];
+    unsigned splits=0;
+    if(std::string(mode)=="split" || std::string(mode)=="inline_split") {
+        auto waste=[](const Face& f) {
+            Vec n=cross(f.u,f.v);
+            double box=0;
+            for(int j=0;j<3;++j) {
+                int k=(j+1)%3;
+                auto span=[&](int d){return std::max({0.,f.u[d],f.v[d]})-std::min({0.,f.u[d],f.v[d]});};
+                box+=span(j)*span(k)-.5*std::abs(n[j]);
+            }
+            return box;
+        };
+        std::stable_sort(faces.begin(),faces.end(),ShadowCandidates::less);
+        std::stable_sort(faces.begin(),faces.begin()+56,[&](auto& a,auto& b){return waste(a)>waste(b);});
+        for(unsigned i=0;i<8;++i) {
+            Face f=faces[i];
+            Vec x=f.p,y=f.p+f.u,z=f.p+f.v;
+            if(length(z-x)>length(y-x)) std::swap(y,z);
+            if(length(z-y)>length(x-y)) std::swap(x,z);
+            Vec mid=x+(y-x)*.5;
+            original[i]=f;
+            // Negative area tags bind sorted halves to original geometry.
+            faces[i]={x,mid-x,z-x,-double(i+1),f.id};
+            faces[63-i]={y,mid-y,z-y,-double(i+1),f.id};
+            ++splits;
+        }
+    }
+    std::fprintf(stderr,"splits=%u ",splits);
     unsigned rebins=0;
     if(mode[0]=='m'||mode[0]=='p') {
         // Re-encode only equal Morton runs in their own coordinate domain.
@@ -190,7 +242,8 @@ inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false) {
     auto put=[&](unsigned i,float v){std::memcpy(&words[i],&v,4);};
     for(unsigned i=0;i<64;i++) for(unsigned j=0;j<3;j++) {
         unsigned b=1+stride*9+i*9+j;
-        put(b,float(faces[i].p[j])); put(b+3,float(faces[i].u[j])); put(b+6,float(faces[i].v[j]));
+        const auto& f=faces[i].area<0 ? original[unsigned(-faces[i].area)-1] : faces[i];
+        put(b,float(f.p[j])); put(b+3,float(f.u[j])); put(b+6,float(f.v[j]));
     }
     for(unsigned node=0;node<9;node++) for(unsigned j=0;j<3;j++) {
         float low[8],high[8],lo=INFINITY,hi=-INFINITY;

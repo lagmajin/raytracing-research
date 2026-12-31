@@ -2101,13 +2101,16 @@ private:
         std::memcpy(materialBuffer_.mapped, materials.data(), sizeof(GpuMaterial) * materials.size());
 
         std::vector<GpuTriangleInfo> triangleInfo;
+        ShadowCandidates shadowCandidates;
         rt::PackedRecords packedInfo;
         if(!sampling_.packedVertices && !sampling_.lodSession && !(sampling_.detailLod&1u))
             packedInfo.read(scene,"faces-vk-1",sampling_.mipmaps,triangleInfo,vertices.size()/3);
+        if(packedInfo.hit) shadowCandidates.fused=false;
         if(!packedInfo.hit) {
         triangleInfo.reserve(vertices.size() / 3);
         for (size_t primitiveId = 0; primitiveId < scene.primitives.size(); ++primitiveId) {
             const Primitive& p = scene.primitives[primitiveId];
+            if(shadowCandidates.fused) shadowCandidates.visit(scene,unsigned(primitiveId));
             const Vec normal = unit(cross(p.u, p.v));
             const uint32_t triangles = p.shape == Shape::Quad ? 2u : 1u;
             for (uint32_t tri = 0; tri < triangles; ++tri) {
@@ -2592,7 +2595,7 @@ private:
                     if(shadowHistoryEnabled(std::getenv("RT_GRID_WAVE"))) bytes+=8ull*pixelCount_;
                     if(std::getenv("RT_SHADOW8")) {
                         if(sampling_.samples*(sampling_.bounces+1)>128) throw std::runtime_error("shadow8 cursor overlap");
-                        auto words=shadowEight(scene);
+                        auto words=shadowEight(scene,false,&shadowCandidates);
                         shadowEightWords_.resize(4*words.size());
                         for(size_t k=0;k<words.size();++k) shadowEightWords_[4*k]=words[k];
                     }

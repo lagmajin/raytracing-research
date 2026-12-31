@@ -40,6 +40,44 @@ int main() {
             }
         }
     }
+    for(auto mode:{"inline","inline_split"}) {
+#ifdef _WIN32
+        _putenv_s("RT_CPU_SHADOW8",mode);
+#else
+        setenv("RT_CPU_SHADOW8",mode,1);
+#endif
+        ShadowCandidates candidates(true);
+        for(unsigned i=0;i<64;++i) candidates.visit(scene,i);
+        auto words=shadowEight(scene,true,&candidates);
+        assert(words==shadowEight(scene,true));
+        auto value=[&](unsigned i){float f;std::memcpy(&f,&words.at(i),4);return f;};
+        unsigned unique=0;
+        for(unsigned id=0;id<64;++id) {
+            auto& f=scene.primitives[id];
+            unsigned count=0;
+            for(unsigned i=0;i<64;++i) if(words.at(1009+i)==id) {
+                ++count;
+                for(unsigned a=0;a<3;++a) {
+                    unsigned b=433+i*9+a;
+                    assert(value(b)==float(f.p[a]) && value(b+3)==float(f.u[a]) && value(b+6)==float(f.v[a]));
+                }
+            }
+            if(!count) continue;
+            ++unique;
+            for(int u=0;u<=10;++u) for(int v=0;v<=10-u;++v) {
+                Vec p=f.p+f.u*(u*.1)+f.v*(v*.1);
+                bool covered=false;
+                for(unsigned i=0;i<64;++i) if(words.at(1009+i)==id) {
+                    bool inside=true;
+                    for(unsigned base:{1+i/8,1+48*(1+i/8)+i%8}) for(int j=0;j<3;++j)
+                        inside &= value(base+8*j)<=p[j] && p[j]<=value(base+8*j+24);
+                    covered |= inside;
+                }
+                assert(covered);
+            }
+        }
+        assert(unique==(std::string(mode)=="inline"?64:56));
+    }
     // Force two levels of collisions, then exact ties.
     for(int i=0;i<64;++i)
         scene.primitives[i].p={i==63?1.e9:i==62?10000.:double(61-i),0,0};

@@ -1411,7 +1411,7 @@ Vec Scene::emissionRadiance(int primitive,Vec outgoing) const {
 }
 
 void Scene::build() {
-    shadowAux=shadowEight(*this,true);
+    ShadowCandidates candidates(true);
     ++buildRevision;
 #ifdef RT_WITH_EMBREE
     embree.reset();
@@ -1433,7 +1433,13 @@ void Scene::build() {
         }
     }
     packetByFirst.clear(); sphereBlocks.clear();
-    nodes.clear(); packed.clear(); gridNodes.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
+    nodes.clear(); packed.clear(); gridNodes.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); if(candidates.fused) {
+        for(unsigned i=0;i<order.size();++i) {
+            order[i]=i;
+            candidates.visit(*this,i);
+        }
+    } else std::iota(order.begin(),order.end(),0);
+    shadowAux=shadowEight(*this,true,&candidates);
     bvhStats={};
     intervalBounds=false;
     leafBits=bvhBuild.leafSize>4 ? 3 : 2;

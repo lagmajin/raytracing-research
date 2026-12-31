@@ -12,6 +12,9 @@ modes=['native','fixed','reinsert','dobb','both']
 if os.environ.get('AUX_BUILDERS')=='1':
     modes=['native','fixed','morton','ploc']
 
+if os.environ.get('AUX_BUILDERS')=='2':
+    modes=['native','fixed','inline','split','inline_split']
+
 def trial(scene,api,mode,index,film):
     cpu=api=='cpu'
     a=SimpleNamespace(scene=scene,build=None,backend=api,guides=None,spp=1 if cpu else 2,seed=42,depth=3,shadow_aux=mode)
@@ -44,7 +47,9 @@ def trial(scene,api,mode,index,film):
     if not ms:raise RuntimeError(text[-500:])
     if mode!='native' and 'layout_ms=' not in text and os.environ.get('AUX_BUILDERS')=='1':
         raise RuntimeError('Missing auxiliary layout timing')
-    return dict(layout=field('layout_ms'),rebins=field('shadow8_rebins'),ms=ms,wall=time.perf_counter()-start,host=peak,local=field('local'),
+    if os.environ.get('AUX_BUILDERS')=='2' and mode!='native':
+        assert 'integrated=' in text and field('splits')==(8 if 'split' in mode else 0)
+    return dict(integrated=field('integrated'),loop_span=field('loop_span_ms'),splits=field('splits'),layout=field('layout_ms'),rebins=field('shadow8_rebins'),ms=ms,wall=time.perf_counter()-start,host=peak,local=field('local'),
                 moves=field('shadow8_moves'),rotated=field('rotated'),size=field('shadow8_bytes'),build=field('build_ms'))
 
 def compare(scene,api):
