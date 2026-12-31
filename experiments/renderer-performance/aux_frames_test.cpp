@@ -13,7 +13,7 @@ int main() {
     for(int i=0;i<64;++i)
         scene.primitives.push_back({Shape::Triangle,0,{pos(rng),pos(rng),pos(rng)},
                                     {1,1,0},{0,0,0.02}});
-    for(const char* mode:{"fixed","reinsert","dobb","both"}) {
+    for(const char* mode:{"fixed","reinsert","dobb","both","morton","ploc"}) {
 #ifdef _WIN32
         _putenv_s("RT_CPU_SHADOW8",mode);
 #else
@@ -40,6 +40,23 @@ int main() {
             }
         }
     }
+    // Force two levels of collisions, then exact ties.
+    for(int i=0;i<64;++i)
+        scene.primitives[i].p={i==63?1.e9:i==62?10000.:double(61-i),0,0};
+#ifdef _WIN32
+    _putenv_s("RT_CPU_SHADOW8","morton");
+#else
+    setenv("RT_CPU_SHADOW8","morton",1);
+#endif
+    auto sorted=shadowEight(scene,true);
+    for(unsigned i=0;i<64;++i)
+        assert(sorted.at(1009+i)==(i<62?61-i:i));
+    for(auto& p:scene.primitives) p.p={0,0,0};
+    auto tied=shadowEight(scene,true);
+    assert(tied==shadowEight(scene,true));
+    std::array<bool,64> ids{};
+    for(unsigned i=0;i<64;++i) ids.at(tied.at(1009+i))=true;
+    for(bool found:ids) assert(found);
     scene.primitives.pop_back();
     assert(!shadowEight(scene,true)[0]);
     scene.opacityPixels.push_back(1.f);

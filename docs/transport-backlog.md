@@ -288,4 +288,7 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 
 - [Constrained leaf reinsertion and discrete frames](aux-frames.md) tested on three scenes.
 - Ingo Wald / NVIDIA [cuBQL Rebin Morton](https://github.com/NVIDIA/cuBQL/blob/02890f880bf2dadbcd91c4950ff4da1998a79c52/cuBQL/builder/cuda/rebinMortonBuilder.h) (Apache-2.0). Re-encode only colliding Morton ranges in a local box, median split coincident centers. Measure collisions, scratch bytes and build cost with mixed scales.
-- madmann91 [bvh v1 PLOC](https://github.com/madmann91/bvh/blob/2fd0db62022993963a7343669275647cb073e19a/include/bvh/locally_ordered_clustering_builder.hpp) (MIT). Merge mutually preferred neighbors by joint area in Morton order. Sweep search radii 4/8/16. Both builder candidates await experiments.
+- madmann91 [bvh v1 PLOC](https://github.com/madmann91/bvh/blob/2fd0db62022993963a7343669275647cb073e19a/include/bvh/locally_ordered_clustering_builder.hpp) (MIT). Merge mutually preferred neighbors by joint area in Morton order. Sweep search radii 4/8/16. See [fixed-capacity builder measurements](aux-builders.md) for the radius-eight experiment. Radii 4 and 16 remain open.
+
+- [Embree pre-splitting](https://github.com/RenderKit/embree/blob/cee974a7c2b7d281c00165ecfc530f3dde4405e6/kernels/builders/primrefgen_presplit.h) (Apache-2.0). Reserve 0/4/8 duplicate references for high-waste triangles. Measure lost blocker coverage against fewer box passes.
+- [bvh v2 MiniTreeBuilder](https://github.com/madmann91/bvh/blob/ad9f7ee3fa54014cef8e789a8d45a3c2e7a117d0/src/bvh/v2/mini_tree_builder.h) (MIT). Compare parallel grid-local trees and upper-level reconstruction on larger trees. Both follow-ups are untested.

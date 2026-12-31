@@ -185,7 +185,7 @@ def main():
     p.add_argument('--fov',type=float,default=42)
     p.add_argument('--key',type=float,default=16)
     p.add_argument('--seed',type=int,default=42)
-    p.add_argument('--shadow-aux',choices=['native','fixed','reinsert','dobb','both'],
+    p.add_argument('--shadow-aux',choices=['native','fixed','reinsert','dobb','both','morton','ploc'],
                    help='Experimental standard shadow BVH. GPU requires build_aux_frames.py.')
     p.add_argument('--guides',type=Path,help='CPU albedo and normal PFM prefix')
     a=p.parse_args()

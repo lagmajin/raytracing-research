@@ -60,7 +60,36 @@ inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false) {
         if(p.shape==Shape::Quad) add({p.p+p.u+p.v,p.u*(-1.),p.v*(-1.),a,id});
     }
     if(faces.size()!=64) return words;
-    for(int span=64;span>1;span/=2) for(int i=0;i<64;i+=span) {
+    auto layoutStart=std::chrono::steady_clock::now();
+    unsigned rebins=0;
+    if(mode[0]=='m'||mode[0]=='p') {
+        // Re-encode only equal Morton runs in their own coordinate domain.
+        struct Key { unsigned code; Face face; };
+        Key keys[64];
+        auto order=[&](auto&& self,int begin,int end)->void {
+            double lo[3]={INFINITY,INFINITY,INFINITY},hi[3]={-INFINITY,-INFINITY,-INFINITY};
+            for(int i=begin;i<end;++i) for(int d=0;d<3;++d) {
+                double x=faces[i].center()[d];
+                lo[d]=std::min(x,lo[d]); hi[d]=std::max(x,hi[d]);
+            }
+            for(int i=begin;i<end;++i) {
+                unsigned code=0;
+                for(int d=0;d<3;++d) if(hi[d]>lo[d]) {
+                    double u=(faces[i].center()[d]-lo[d])/(hi[d]-lo[d]);
+                    unsigned v=std::isfinite(u)?unsigned(std::clamp(u*1024.,0.,1023.)):0;
+                    for(unsigned bit=0;bit<10;++bit) code|=((v>>bit)&1u)<<(3*bit+d);
+                }
+                keys[i]={code,faces[i]};
+            }
+            std::stable_sort(keys+begin,keys+end,[](const Key& a,const Key& b){return a.code<b.code;});
+            for(int i=begin;i<end;++i) faces[i]=keys[i].face;
+            for(int i=begin,j;i<end;i=j) {
+                for(j=i+1;j<end && keys[i].code==keys[j].code;++j) {}
+                if(j-i>1 && j-i<end-begin) { ++rebins; self(self,i,j); }
+            }
+        };
+        order(order,0,64);
+    } else for(int span=64;span>1;span/=2) for(int i=0;i<64;i+=span) {
         int axis=0;
         double widest=-1;
         for(int j=0;j<3;j++) {
@@ -87,6 +116,46 @@ inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false) {
         double x=hi[0]-lo[0],y=hi[1]-lo[1],z=hi[2]-lo[2];
         return x*y+y*z+z*x;
     };
+    // Equal-size mutual nearest pairs preserve the fixed 8 x 8 shader ABI.
+    if(mode[0]=='p') {
+        for(int width=1;width<8;width*=2) {
+            int count=64/width, out=0;
+            bool used[64]={};
+            Face next[64];
+            while(out<64) {
+                int peer[64];
+                for(int i=0;i<count;++i) if(!used[i]) {
+                    double best=INFINITY;
+                    peer[i]=-1;
+                    for(int j=std::max(0,i-8);j<std::min(count,i+9);++j) if(i!=j && !used[j]) {
+                        // Temporarily place the two runs next to each other.
+                        int a=std::min(i,j), b=std::max(i,j);
+                        auto exchange=[&] {
+                            if(b!=a+1) for(int t=0;t<width;++t)
+                                std::swap(faces[(a+1)*width+t],faces[b*width+t]);
+                        };
+                        exchange();
+                        double cost=area(a*width,width*2,0);
+                        exchange();
+                        if(cost<best) {best=cost;peer[i]=j;}
+                    }
+                }
+                int before=out;
+                auto emit=[&](int i) {
+                    used[i]=true;
+                    for(int t=0;t<width;++t) next[out++]=faces[i*width+t];
+                };
+                for(int i=0;i<count;++i) if(!used[i] && peer[i]>i && peer[peer[i]]==i) {
+                    emit(i); emit(peer[i]);
+                }
+                // Pair isolated survivors in order when no local match remains.
+                if(before==out) for(int i=0;i<count;++i) if(!used[i]) emit(i);
+            }
+            std::copy_n(next,64,faces.begin());
+        }
+    }
+    std::fprintf(stderr,"shadow8_rebins=%u layout_ms=%.6f ",rebins,
+        std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-layoutStart).count());
     // A fixed fanout requires a compensating reinsertion. Swap a pair of
     // leaves only if their parents' combined surface area decreases.
     unsigned moves=0,rotated=0,frames[9]{};

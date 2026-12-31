@@ -9,6 +9,9 @@ from render import command,read_pfm,ROOT
 
 root=ROOT/'out/aux-frames'
 modes=['native','fixed','reinsert','dobb','both']
+if os.environ.get('AUX_BUILDERS')=='1':
+    modes=['native','fixed','morton','ploc']
+
 def trial(scene,api,mode,index,film):
     cpu=api=='cpu'
     a=SimpleNamespace(scene=scene,build=None,backend=api,guides=None,spp=1 if cpu else 2,seed=42,depth=3,shadow_aux=mode)
@@ -39,7 +42,9 @@ def trial(scene,api,mode,index,film):
     ms=field(dict(cpu='render_ms',dxr='gpu_dispatch_ms',vulkan='workload_ms')[api])
     if not cpu and not field('local'): raise RuntimeError('GPU usage unavailable')
     if not ms:raise RuntimeError(text[-500:])
-    return dict(ms=ms,wall=time.perf_counter()-start,host=peak,local=field('local'),
+    if mode!='native' and 'layout_ms=' not in text and os.environ.get('AUX_BUILDERS')=='1':
+        raise RuntimeError('Missing auxiliary layout timing')
+    return dict(layout=field('layout_ms'),rebins=field('shadow8_rebins'),ms=ms,wall=time.perf_counter()-start,host=peak,local=field('local'),
                 moves=field('shadow8_moves'),rotated=field('rotated'),size=field('shadow8_bytes'),build=field('build_ms'))
 
 def compare(scene,api):
