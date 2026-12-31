@@ -163,7 +163,9 @@ struct Image {
     }
 };
 
+struct StaticBlock;
 struct Buffer {
+    std::shared_ptr<StaticBlock> block;
     VkDevice device = VK_NULL_HANDLE;
     VkBuffer buffer = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -180,6 +182,7 @@ struct Buffer {
             device = std::exchange(other.device, VK_NULL_HANDLE);
             buffer = std::exchange(other.buffer, VK_NULL_HANDLE);
             memory = std::exchange(other.memory, VK_NULL_HANDLE);
+            block=std::move(other.block);
             mapped = std::exchange(other.mapped, nullptr);
         }
         return *this;
@@ -467,6 +470,12 @@ struct alignas(16) GpuLightInfo {
     uint32_t meta[4]; // scene primitive ID, first triangle, is triangle, profile offset + 1
     float axis[4];
 };
+// Device-local, immutable SSBOs only. Lifetime follows the last bound buffer.
+struct StaticBlock {
+    VkDevice device{};
+    VkDeviceMemory memory{};
+    ~StaticBlock(){ if(memory) vkFreeMemory(device,memory,nullptr); }
+};
 struct StaticUploads {
     struct Copy { Buffer source; VkBuffer target; VkDeviceSize size; };
     std::vector<Copy> pending;
@@ -476,6 +485,51 @@ struct StaticUploads {
                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,address);
         pending.push_back({std::move(src),target.buffer,bytes});
         src=std::move(target);
+    }
+    bool pack(VkPhysicalDevice physical,VkDevice device,Buffer* (&src)[3],const VkDeviceSize (&bytes)[3]) {
+        Buffer targets[3];
+        VkDeviceSize offsets[3]{}, total=0;
+        uint32_t mask=~0u;
+        for(int i=0;i<3;++i) {
+            if(!bytes[i]) return false;
+            auto& b=targets[i];
+            b.device=device;
+            VkBufferCreateInfo ci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+            ci.size=bytes[i];
+            ci.usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+            vkCheck(vkCreateBuffer(device,&ci,nullptr,&b.buffer),"scene buffer");
+            VkBufferMemoryRequirementsInfo2 query{VK_STRUCTURE_TYPE_BUFFER_MEMORY_REQUIREMENTS_INFO_2};
+            query.buffer=b.buffer;
+            VkMemoryDedicatedRequirements dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+            VkMemoryRequirements2 out{VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2};
+            out.pNext=&dedicated;
+            vkGetBufferMemoryRequirements2(device,&query,&out);
+            if(dedicated.requiresDedicatedAllocation) return false;
+            auto r=out.memoryRequirements;
+            mask&=r.memoryTypeBits;
+            offsets[i]=(total+r.alignment-1)&~(r.alignment-1);
+            total=offsets[i]+r.size;
+        }
+        VkPhysicalDeviceMemoryProperties props{};
+        vkGetPhysicalDeviceMemoryProperties(physical,&props);
+        VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        alloc.allocationSize=total;
+        uint32_t type=0;
+        for(;type<props.memoryTypeCount;++type)
+            if((mask&(1u<<type)) && (props.memoryTypes[type].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) break;
+        if(type==props.memoryTypeCount) return false;
+        alloc.memoryTypeIndex=type;
+        auto arena=std::make_shared<StaticBlock>();
+        arena->device=device;
+        if(vkAllocateMemory(device,&alloc,nullptr,&arena->memory)!=VK_SUCCESS) return false;
+        for(int i=0;i<3;++i) {
+            targets[i].block=arena;
+            vkCheck(vkBindBufferMemory(device,targets[i].buffer,arena->memory,offsets[i]),"scene bind");
+            pending.push_back({std::move(*src[i]),targets[i].buffer,bytes[i]});
+            *src[i]=std::move(targets[i]);
+        }
+        std::cerr<<"scene_pool="<<total<<"\n";
+        return true;
     }
     void record(VkCommandBuffer cmd) const {
         if(pending.empty()) return;
@@ -713,29 +767,42 @@ public:
             vkCheck(vkGetQueryPoolResults(device_,compactPool_,0,1,sizeof(bytes),&bytes,sizeof(bytes),
                                           VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WAIT_BIT),"compact size");
             if(!bytes || bytes>blasBytes_) throw std::runtime_error("invalid compact size");
-            auto storage=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
-                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,true);
-            VkAccelerationStructureCreateInfoKHR ci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
-            ci.buffer=storage.buffer;
-            ci.size=bytes;
-            ci.type=VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-            VkCopyAccelerationStructureInfoKHR op{VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR};
-            op.src=mesh.handle;
-            op.mode=VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
-            vkCheck(createAS_(device_,&ci,nullptr,&op.dst),"compact destination");
-            copy(command,&op);
-            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,0,1,&buildBarrier,0,nullptr,0,nullptr);
-            try { flush(); } catch(...) { destroyAS_(device_,op.dst,nullptr); throw; }
-            destroyAS_(device_,mesh.handle,nullptr);
-            mesh.handle=op.dst;
-            mesh.storage=std::move(storage);
-            mesh.build.dstAccelerationStructure=mesh.handle;
-            asStorageBytes_=asStorageBytes_-blasBytes_+bytes;
-            VkAccelerationStructureDeviceAddressInfoKHR address{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
-            address.accelerationStructure=mesh.handle;
-            static_cast<VkAccelerationStructureInstanceKHR*>(instanceBuffer_.mapped)->accelerationStructureReference=
-                getASAddress_(device_,&address);
+            bool fits=true;
+            if(sampling_.studioBudget) {
+                VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+                VkPhysicalDeviceMemoryProperties2 mem{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
+                mem.pNext=&budget;
+                vkGetPhysicalDeviceMemoryProperties2(physical_,&mem);
+                for(uint32_t j=0;j<mem.memoryProperties.memoryHeapCount;++j)
+                    if((mem.memoryProperties.memoryHeaps[j].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) &&
+                       budget.heapUsage[j]+bytes+(32ull<<20)>budget.heapBudget[j]) fits=false;
+            }
+            if(fits) {
+                std::cerr<<"blas_pack="<<blasBytes_<<"/"<<bytes<<"\n";
+                auto storage=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
+                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,true);
+                VkAccelerationStructureCreateInfoKHR ci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
+                ci.buffer=storage.buffer;
+                ci.size=bytes;
+                ci.type=VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+                VkCopyAccelerationStructureInfoKHR op{VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR};
+                op.src=mesh.handle;
+                op.mode=VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
+                vkCheck(createAS_(device_,&ci,nullptr,&op.dst),"compact destination");
+                copy(command,&op);
+                vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                    VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,0,1,&buildBarrier,0,nullptr,0,nullptr);
+                try { flush(); } catch(...) { destroyAS_(device_,op.dst,nullptr); throw; }
+                destroyAS_(device_,mesh.handle,nullptr);
+                mesh.handle=op.dst;
+                mesh.storage=std::move(storage);
+                mesh.build.dstAccelerationStructure=mesh.handle;
+                asStorageBytes_=asStorageBytes_-blasBytes_+bytes;
+                VkAccelerationStructureDeviceAddressInfoKHR address{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
+                address.accelerationStructure=mesh.handle;
+                static_cast<VkAccelerationStructureInstanceKHR*>(instanceBuffer_.mapped)->accelerationStructureReference=
+                    getASAddress_(device_,&address);
+            }
         }
         tlasBuild_.scratchData.deviceAddress = alignAddress(bufferAddress(reuseWaveScratch_ ? visibility_.buffer : scratch_.buffer), scratchAlignment_);
         const VkAccelerationStructureBuildRangeInfoKHR* tlasRange = &tlasRange_;
@@ -756,6 +823,12 @@ public:
                              1, &tlasBarrier, 0, nullptr, 0, nullptr);
         if (timestampPool_)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, 1);
+        if(std::getenv("RT_STAGE_RELEASE") && sampling_.pathWave && !sampling_.transfer && !sampling_.interactive) {
+            flush();
+            std::cerr<<"stage_release="<<uploads_.pending.size()<<"\n";
+            uploads_.pending.clear();
+            scratch_=Buffer{};
+        }
     }
 
     void startWorkloadTimestamp(VkCommandBuffer command, uint32_t queryIndex) const {
@@ -2352,9 +2425,13 @@ private:
             else std::memcpy(triangleInfoBuffer_.mapped, triangleInfo.data(), size_t(triangleMetadataBytes_));
         }
         if(sampling_.localScene) {
-            uploads_.promote(physical_,device_,textureBuffer_,textureBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-            uploads_.promote(physical_,device_,materialBuffer_,materials.size()*sizeof(GpuMaterial),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-            uploads_.promote(physical_,device_,triangleInfoBuffer_,triangleMetadataBytes_,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            Buffer* sources[]={&materialBuffer_,&triangleInfoBuffer_,&textureBuffer_};
+            const VkDeviceSize sizes[]={materials.size()*sizeof(GpuMaterial),triangleMetadataBytes_,textureBytes};
+            if(!std::getenv("RT_SCENE_POOL") || !uploads_.pack(physical_,device_,sources,sizes)) {
+                uploads_.promote(physical_,device_,textureBuffer_,textureBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+                uploads_.promote(physical_,device_,materialBuffer_,materials.size()*sizeof(GpuMaterial),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+                uploads_.promote(physical_,device_,triangleInfoBuffer_,triangleMetadataBytes_,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            }
         }
 
         VkDeviceSize scratchSize = 0;
@@ -2367,6 +2444,9 @@ private:
 
         if (plan.instances.size() > asProperties.maxInstanceCount)
             throw std::runtime_error("instance count exceeds device limit");
+        if(std::getenv("RT_AS_PACK") && sampling_.pathWave && !sampling_.transfer && !sampling_.interactive &&
+           !sampling_.studioClusters && !sampling_.roomLean && !std::getenv("RT_STUDIO_CACHE") &&
+           plan.meshes.size()==1 && plan.instances.size()==1) sampling_.roomCompact=true;
         meshes_.resize(plan.meshes.size());
         uint32_t builtTriangles = 0;
         for (size_t i = 0; i < meshes_.size(); ++i) {
@@ -4991,7 +5071,7 @@ int main(int argc, char** argv) {
             std::vector<VkExtensionProperties> extensions(extensionCount);
             vkCheck(vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, extensions.data()),
                     "vkEnumerateDeviceExtensionProperties");
-            if(((sampling.pathWave && std::getenv("RT_STUDIO_TIMING")) ||
+            if(((sampling.pathWave && (std::getenv("RT_STUDIO_TIMING") || std::getenv("RT_AS_PACK"))) ||
                 ((sampling.interactive || (sampling.pathOptions&512u) || (sampling.pathWave && std::getenv("RT_GRID_WAVE"))) && std::getenv("RT_STUDIO_STAGES"))) && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
                 return !std::strcmp(e.extensionName,VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
             })) {

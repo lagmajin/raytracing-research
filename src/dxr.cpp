@@ -256,7 +256,7 @@ struct Device {
 #endif
             device=candidate;
             if(debug) check(device.As(&debugQueue),"D3D12 info queue");
-            if(std::getenv("RT_STUDIO_TIMING")) adapter.As(&budgetAdapter);
+            if(std::getenv("RT_STUDIO_TIMING") || std::getenv("RT_AS_PACK")) adapter.As(&budgetAdapter);
             LARGE_INTEGER version{};
             if(SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice),&version)))
                 driverVersion=uint64_t(version.QuadPart);
@@ -2281,11 +2281,36 @@ int main(int argc,char** argv) {
         if(streamJob.valid()) { streamJob.get(); quadBuf->Unmap(0,nullptr); }
         ComPtr<ID3D12QueryHeap> faceQuery;
         ComPtr<ID3D12Resource> faceTicks;
+        ComPtr<ID3D12Heap> sceneHeap;
+        std::vector<size_t> stagedSlots;
         if(localScene) {
+            UINT64 offset=0;
+            auto aligned=[](UINT64 n){return (n+65535ull)&~65535ull;};
+            const bool stageLight=!deviceLights && !mode && !temporal && trajectory.empty();
+            if(std::getenv("RT_SCENE_POOL")) {
+                D3D12_HEAP_DESC h{};
+                h.Properties.Type=D3D12_HEAP_TYPE_DEFAULT;
+                h.Properties.CreationNodeMask=h.Properties.VisibleNodeMask=1;
+                h.Flags=D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+                for(auto src:{gpuFaces ? nullptr : quadBuf.Get(),matBuf.Get(),binBuf.Get(),sphereBuf.Get(),
+                              photometryBuf.Get(),stageLight ? lightBuf.Get() : nullptr})
+                    if(src) h.SizeInBytes+=aligned(src->GetDesc().Width);
+                if(SUCCEEDED(d.device->CreateHeap(&h,IID_PPV_ARGS(&sceneHeap))))
+                    std::cerr<<"scene_pool="<<h.SizeInBytes<<"\n";
+            }
             // Device::buffer retains both resources through the initial fence.
             auto promote=[&](ComPtr<ID3D12Resource>& src) {
-                auto target=d.buffer(src->GetDesc().Width,D3D12_HEAP_TYPE_DEFAULT,
-                                     D3D12_RESOURCE_STATE_COPY_DEST);
+                auto desc=src->GetDesc();
+                ComPtr<ID3D12Resource> target;
+                if(sceneHeap) {
+                    check(d.device->CreatePlacedResource(sceneHeap.Get(),offset,&desc,D3D12_RESOURCE_STATE_COMMON,
+                        nullptr,IID_PPV_ARGS(&target)),"place scene buffer");
+                    offset+=aligned(desc.Width);
+                    d.resources.push_back(target);
+                } else target=d.buffer(desc.Width,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+                if(std::getenv("RT_STAGE_RELEASE") && pipelineSetup && !std::getenv("RT_CONTIGUOUS_AS"))
+                    for(size_t k=0;k<d.resources.size();++k)
+                        if(d.resources[k].Get()==src.Get()) { stagedSlots.push_back(k); break; }
                 d.list->CopyResource(target.Get(),src.Get());
                 D3D12_RESOURCE_BARRIER b{};
                 b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -2342,6 +2367,54 @@ int main(int argc,char** argv) {
             inst.InstanceID=id; inst.InstanceMask=0xff; inst.AccelerationStructure=as->GetGPUVirtualAddress();
             instances.push_back(inst);
         };
+        // Static triangles only. Resolve the destination before writing TLAS addresses.
+        auto packedBlas=[&](D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS in) {
+            in.Flags|=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_COMPACTION;
+            const auto slot=d.resources.size();
+            auto original=d.buildAS(in);
+            const auto before=original->GetDesc().Width;
+            auto flush=[&] {
+                d.submit();
+                check(d.allocator->Reset(),"compact allocator");
+                check(d.list->Reset(d.allocator.Get(),nullptr),"compact list");
+            };
+            const auto tmp=d.resources.size();
+            auto result=d.buffer(8,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                                 D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            auto read=d.buffer(8,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+            D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC info{};
+            info.InfoType=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_COMPACTED_SIZE;
+            info.DestBuffer=result->GetGPUVirtualAddress();
+            auto address=original->GetGPUVirtualAddress();
+            d.list->EmitRaytracingAccelerationStructurePostbuildInfo(&info,1,&address);
+            D3D12_RESOURCE_BARRIER b{};
+            b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            b.Transition.pResource=result.Get();
+            b.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            b.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+            d.list->ResourceBarrier(1,&b);
+            d.list->CopyResource(read.Get(),result.Get());
+            flush();
+            void* ptr=nullptr;
+            check(read->Map(0,nullptr,&ptr),"compact size");
+            UINT64 bytes=0;
+            std::memcpy(&bytes,ptr,8);
+            read->Unmap(0,nullptr);
+            d.resources.resize(tmp);
+            DXGI_QUERY_VIDEO_MEMORY_INFO mem{};
+            if(!bytes || bytes>=before || (d.budgetAdapter &&
+                SUCCEEDED(d.budgetAdapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&mem)) &&
+                mem.CurrentUsage+bytes+(32ull<<20)>mem.Budget)) return original;
+            auto dst=d.buffer(bytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,
+                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            d.list->CopyRaytracingAccelerationStructure(dst->GetGPUVirtualAddress(),address,
+                D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_COMPACT);
+            d.uavBarrier(dst.Get());
+            flush();
+            d.resources[slot].Reset();
+            std::cerr<<"blas_pack="<<before<<"/"<<bytes<<"\n";
+            return dst;
+        };
         auto blas=[&](const D3D12_RAYTRACING_GEOMETRY_DESC& geom) {
             D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS in{};
             in.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
@@ -2352,6 +2425,8 @@ int main(int argc,char** argv) {
             in.Flags=blasPolicy=="build" ? D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD :
                      (faceMemory || blasPolicy=="memory") ? D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_MINIMIZE_MEMORY :
                                             D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+            if(std::getenv("RT_AS_PACK") && geom.Type==D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES &&
+               !interactive && trajectory.empty() && !std::getenv("RT_STUDIO_CACHE")) return packedBlas(in);
             if((pathFlags&512u) && geom.Type==D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES)
                 return studioBlas(d,in,vertices.data(),vertices.size()*sizeof(vertices[0]),faces);
             return d.buildAS(in);
@@ -3044,6 +3119,11 @@ int main(int argc,char** argv) {
             std::getenv("RT_STUDIO_LIGHT_LAYERS") ? unsigned(wave_studio::read(argv[1])[0]) : 0u,interactive);
         // AS construction is on the same queue but a separate submission.
         // Retire only its temporary UAVs before allocating the film and queues.
+        if(!stagedSlots.empty() && build.done) {
+            check(build.done->SetEventOnCompletion(1,nullptr),"scene upload retirement");
+            for(auto k:stagedSlots) d.resources[k].Reset();
+            std::cerr<<"stage_release="<<stagedSlots.size()<<"\n";
+        }
         if(d.retireBuildScratch && !d.buildScratchSlots.empty()) {
             if(build.done->GetCompletedValue()<1)
                 check(build.done->SetEventOnCompletion(1,nullptr),"Wait for AS scratch");

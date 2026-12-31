@@ -196,6 +196,15 @@ layout has priority over preparation. Explicit placement, preparation or
 device scheduling bypasses automatic preparation. Production is unchanged.
 See [selection rules and results](../../docs/studio-memory.md#measured-offline-selection).
 
+### GPU memory
+
+Use Paths > GPU memory or --gpu-memory in tools/render.py. The optional
+--gpu-allocations switch in tools/tune_preparation.py measures seven modes
+per round, replacing that input's preparation history. Balanced applies a
+qualified setting only for matching inputs. Local and pool support live
+sessions. BLAS packing and staging retirement are offline beauty options.
+See [placement, compaction and measured tradeoffs](../../docs/studio-heap.md).
+
 ### Feedback between offline jobs
 
 Balanced observes native GPU timestamps between successive renders of the

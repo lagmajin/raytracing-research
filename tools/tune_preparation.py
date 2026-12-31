@@ -19,6 +19,8 @@ def measure(a):
     if not key:
         raise ValueError('No stable history key for this device or input')
     modes = ['original', 'local'] if a.backend == 'dxr' else ['original', 'wide', 'compact']
+    if getattr(a,'gpu_allocations',False):
+        modes=['original','gpu-local','gpu-pool','gpu-pack','gpu-release','gpu-all','gpu-lean']
     if getattr(a,'host_packed',False):
         if a.backend!='vulkan' or studio:
             raise ValueError('Host-packed requires a standard Vulkan scene')
@@ -31,6 +33,10 @@ def measure(a):
                 opts = SimpleNamespace(**vars(a), profile='production', guides=None, build=None,
                                        scene_memory=m, preparation='original' if m=='original' else 'lean',
                                        device_start='tail' if m=='local' else 'early')
+                if m.startswith('gpu-'):
+                    opts.gpu_memory=m[4:]
+                    opts.scene_memory=opts.preparation='original'
+                    opts.device_start='early'
                 cmd, env = command(opts, film, studio)
                 env['RT_STUDIO_TIMING'] = '1'
                 film.unlink(missing_ok=True)
@@ -101,7 +107,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('scene', type=Path)
     parser.add_argument('--backend', choices=('dxr','vulkan'), required=True)
-    parser.add_argument('--host-packed', action='store_true', help='Compare standard Vulkan against packed host buffers only')
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--gpu-allocations', action='store_true', help='Compare scene allocation and BLAS memory modes')
+    modes.add_argument('--host-packed', action='store_true', help='Compare standard Vulkan against packed host buffers only')
     parser.add_argument('--rounds', type=int, default=2)
     parser.add_argument('--spp', type=int, default=4)
     parser.add_argument('--depth', type=int, default=4)
@@ -115,7 +123,7 @@ if __name__ == '__main__':
     ratio = vars(a).pop('memory_ratio')
     key, rows = measure(a)
     rejected = None
-    if (a.backend=='vulkan' and not a.host_packed and not a.scene.with_suffix('.wfl').exists()
+    if (a.backend=='vulkan' and not a.host_packed and not a.gpu_allocations and not a.scene.with_suffix('.wfl').exists()
             and choose(rows, ratio)=='original'):
         print('No local layout qualified. Checking packed host buffers against a fresh control.')
         a.host_packed = True

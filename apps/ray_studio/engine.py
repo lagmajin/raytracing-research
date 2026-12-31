@@ -156,7 +156,7 @@ def render(source, opts, emit, preview=False, session=None):
         sky = Path(opts['sky']) if opts['sky'] else None
         side = source.with_suffix('.wfl')
         stat = source.stat()
-        key = (opts.get("profile","production"),opts.get("route","base"),source,stat.st_mtime_ns,stat.st_size,api,batch,preview,opts['depth'],
+        key = (opts.get("gpu_memory","original"),opts.get("profile","production"),opts.get("route","base"),source,stat.st_mtime_ns,stat.st_size,api,batch,preview,opts['depth'],
                tuple(sorted(opts['materials'].items())),tuple(sorted(opts['lights'].items())),
                sky,sky.stat().st_mtime_ns if sky else None,opts['sky_scale'],
                tuple(opts['size']),tuple(opts[k] for k in ('azimuth','elevation','key','fov')),
@@ -241,6 +241,8 @@ def render(source, opts, emit, preview=False, session=None):
             cmd = [sys.executable, ROOT/'tools/render.py',path, folder/'frame.pfm',
                    '--backend',api,'--depth',str(opts['depth']),'--spp',str(count),'--seed',str(seed)]
             if not (collect or opts['mix']):
+                if api!='cpu':
+                    cmd.extend(['--gpu-memory',opts.get('gpu_memory','original')])
                 profile=opts.get('profile','production')
                 cmd.extend(['--profile',profile])
                 if profile=='custom':

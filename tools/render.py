@@ -92,11 +92,22 @@ def command(a,film,studio,*,inline=False,feedback=None):
             if aux!='native':
                 env['RT_SHADOW8']=aux
     tuned='original'
+    memory=getattr(a,'gpu_memory','original')
+    if memory=='auto':
+        # Only the standard offline beauty path passed the memory and time gates.
+        automatic=(a.backend in ('dxr','vulkan') and not (inline or studio or aux or study or a.guides)
+                   and getattr(a,'profile','production')=='production'
+                   and not getattr(a,'capture',False) and not getattr(a,'cuda_oidn',False)
+                   and all(getattr(a,k,'auto')=='auto' for k in ('scene_memory','preparation','device_start')))
+        memory=('all' if a.backend=='dxr' else 'lean') if automatic else 'original'
     if not study:
         history={}
         route=studio_profiles.select(a,studio,inline,history=history)
-        if not inline and route=='base' and not a.guides and not getattr(a,'capture',False):
+        if memory=='original' and not inline and route=='base' and not a.guides and not getattr(a,'capture',False):
             tuned=studio_profiles.preparation_route(a,studio,history,feedback)
+            if tuned.startswith('gpu-'):
+                memory=tuned[4:]
+                tuned='original'
     if studio:
         env.update(RT_STUDIO_NATIVE='1',RT_STUDIO_INDIRECT='1',RT_STUDIO_LUT='1',
                    RT_STUDIO_GLASS='1',RT_STUDIO_NORMAL='1',RT_STUDIO_NTC='quality')
@@ -161,6 +172,15 @@ def command(a,film,studio,*,inline=False,feedback=None):
         env['RT_FAST_LOAD']='1'
     if policy=='arena':
         env.update(RT_OBJ_BALANCE='1',RT_OBJ_ARENA='1')
+    if memory!='original':
+        if (inline and memory not in ('local','pool')) or a.backend=='cpu' or aux or study or host_packed:
+            raise ValueError('GPU memory modes require offline GPU rendering with local scene data')
+        if not inline and memory!='lean' and '--local-scene' not in cmd:cmd.append('--local-scene')
+        if memory in ('pool','all'):env['RT_SCENE_POOL']='1'
+        if memory in ('pack','all','lean'):env['RT_AS_PACK']='1'
+        if memory in ('release','all','lean'):
+            env.update(RT_STAGE_RELEASE='1',RT_RETIRE_SCRATCH='1')
+            if '--pipeline-setup' not in cmd:cmd.append('--pipeline-setup')
     return cmd,env
 
 
@@ -192,6 +212,8 @@ def main():
                    help='experimental adaptive local GPU paths, without NTC or Studio glass/indirect filter')
     p.add_argument('--preparation',choices=['auto','original','lean','stream'],default='auto',
                    help='Local GPU scenes: retire AS scratch, optionally submit vertices early on Vulkan')
+    p.add_argument('--gpu-memory',choices=['auto','original','local','pool','pack','release','all','lean'],default='original',
+                   help='Offline GPU scene placement, shared heap, BLAS compaction or staging retirement')
     p.add_argument('--scene-memory',choices=['auto','original','local','wide','compact','host-packed'],default='auto',
                    help='Offline GPU scene buffers. Vulkan compact and host-packed use 32-byte ray-only vertices in local and host-visible buffers respectively.')
     p.add_argument('--device-start',choices=['auto','early','after-load','tail'],default='auto',
@@ -240,6 +262,9 @@ def main():
         p.error('Path studies need DXR/Vulkan, beauty only, <=64 spp and <=16 vertices')
     if a.preparation not in ('auto','original') and (a.cuda_oidn or a.backend=='cpu'):
         p.error('Offline preparation requires native GPU output')
+    if a.gpu_memory not in ('auto','original') and (a.cuda_oidn or a.backend=='cpu' or a.guides or a.shadow_aux or a.path_study
+            or a.scene_memory not in ('auto','original') or a.preparation not in ('auto','original')):
+        p.error('GPU memory experiments require native GPU beauty without other placement or study options')
     if a.scene_memory not in ('auto','original') and (a.cuda_oidn or a.backend=='cpu'):
         p.error('Scene memory controls require native GPU output')
     if a.albedo_guide and not a.cuda_oidn:

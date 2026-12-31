@@ -76,11 +76,42 @@ def check():
                 _,env=render.command(opts,Path('out.pfm'),False,inline=inline)
                 assert 'RT_OBJ_ARENA' not in env and 'RT_OBJ_BALANCE' not in env
         del opts.obj_memory
+        for api in ('dxr','vulkan'):
+            opts.backend=api
+            for mode in ('original','local','pool','pack','release','all','lean'):
+                opts.gpu_memory=mode
+                offline=mode in ('pack','release','all','lean')
+                assert policy.needs_offline(dict(gpu_memory=mode),opts.scene)==offline
+                cmd,env=render.command(opts,Path('out.pfm'),False)
+                assert ('--local-scene' in cmd)==(mode not in ('original','lean'))
+                assert ('RT_SCENE_POOL' in env)==(mode in ('pool','all'))
+                assert ('RT_AS_PACK' in env)==(mode in ('pack','all','lean'))
+                assert ('RT_STAGE_RELEASE' in env)==(mode in ('release','all','lean'))
+                if not offline:
+                    _,env=render.command(opts,Path('out.pfm'),False,inline=True)
+                    assert ('RT_SCENE_POOL' in env)==(mode=='pool')
+        opts.gpu_memory='auto'
+        opts.profile='production'
+        for api in ('dxr','vulkan'):
+            opts.backend=api
+            for inline in (True,False):
+                for studio in (True,False):
+                    cmd,env=render.command(opts,Path('out.pfm'),studio,inline=inline)
+                    assert ('RT_AS_PACK' in env)==(not inline and not studio)
+                    assert ('RT_SCENE_POOL' in env)==(api=='dxr' and not inline and not studio)
+        opts.profile='balanced'
+        del opts.gpu_memory
         import json
         with patch.object(policy,'history_file',return_value=key):
             for backend,mode in [('dxr','local'),('vulkan','compact'),('vulkan','wide'),('vulkan','host-packed')]:
                 opts.backend=backend
                 path=key.with_suffix('.prep.json')
+                path.write_text(json.dumps(dict(version=1,key=path.name,selected='gpu-all')))
+                cmd,env=render.command(opts,Path('out.pfm'),False)
+                assert '--local-scene' in cmd and all(k in env for k in ('RT_SCENE_POOL','RT_AS_PACK','RT_STAGE_RELEASE'))
+                opts.gpu_memory='local'
+                assert 'RT_AS_PACK' not in render.command(opts,Path('out.pfm'),False)[1]
+                del opts.gpu_memory
                 path.write_text('invalid')
                 assert '--local-scene' not in render.command(opts,Path('out.pfm'),False)[0]
                 path.write_text(json.dumps(dict(version=1,key=path.name,selected=mode)))
@@ -147,6 +178,7 @@ def check():
     try:
         app=main.Studio(root)
         assert app.settings()['profile']=='production'
+        assert app.settings()['gpu_memory']=='auto'
         app.values['profile'].set('custom')
         app.values['route'].set('cost')
         assert policy.needs_offline(app.settings(),Path('scene.obj'))
