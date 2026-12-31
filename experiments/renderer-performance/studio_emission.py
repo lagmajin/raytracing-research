@@ -3,7 +3,8 @@ import numpy as np
 
 
 class EmissionGuides:
-    def __init__(self):
+    def __init__(self, local=False):
+        self.local = local
         self.maps = {}
         self.points = []
 
@@ -41,7 +42,7 @@ class EmissionGuides:
             prefix = np.cumsum(pts[:,3])
             cut = min(len(pts)-1, 1+prefix.searchsorted(prefix[-1]*.5))
             groups.extend((pts[:cut],pts[cut:]))
-        rows[1][7],rows[1][11] = '-1701',str(len(groups))
+        rows[1][7],rows[1][11] = '-1702' if self.local else '-1701',str(len(groups))
         for j,pts in enumerate(groups):
             center = np.average(pts[:,:3], weights=pts[:,3], axis=0)
             radius = np.sqrt(np.average(((pts[:,:3]-center)**2).sum(1)+pts[:,4]/np.pi,

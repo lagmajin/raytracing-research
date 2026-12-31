@@ -810,20 +810,27 @@ V wfCosine(V n,float a,float b) {
 // the scene normally. No extra unoccluded radiance is added.
 void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,
                      inout V dir,inout V throughput,inout float pdf) {
-    if(count<4u || wfLoad(base+6u).w!=-1701.0) return;
+    if(count<4u) return;
+    float mode=wfLoad(base+6u).w;
+    if(mode!=-1701.0 && mode!=-1702.0) return;
     float groups=wfLoad(base+7u).w;
     if(groups<1.0 || groups>float((count-2u)/2u)) return;
     uint j=base+10u+8u*min(uint(groups)-1u,uint(wfRand(key)*groups));
     V delta=V(wfLoad(j).w,wfLoad(j+1u).w,wfLoad(j+4u).w)-p;
     float r=wfLoad(j+5u).w, d2=dot(delta,delta);
     if(r<=0.0 || d2<=r*r) return;
+    bool localGuide=mode==-1702.0;
+    // Reject distant clusters before normalizing the direction.
+    if(localGuide && d2>1024.0*r*r) return;
     V axis=delta/sqrt(d2);
     float facing=dot(axis,n);
     if(facing<.1) return;
     float sin2=min(.99,2.25*r*r/d2);
     float width=sin2/(1.0+sqrt(1.0-sin2));
     if(width<1e-5) return;
-    float q=.125*facing;
+    // Cosine mass of a cone wholly above the tangent plane. For a
+    // clipped cone use this only as a heuristic, never as its density.
+    float q=localGuide ? min(.0625, .5*facing*sin2) : .125*facing;
     if(wfRand(key)<q) {
         float t=a*width;
         dir=wfCosine(axis,t*(2.0-t),b);

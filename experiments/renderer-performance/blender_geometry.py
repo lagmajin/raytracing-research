@@ -16,7 +16,11 @@ parser.add_argument('output',type=Path)
 parser.add_argument('--film-size',type=int,nargs=2,help='Override native Studio film gate with square-pixel width height')
 parser.add_argument('--studio-detail',action='append',default=[],metavar='MATERIAL',
                     help='preserve 2048 square texture detail for a named Studio material')
-parser.add_argument('--studio-emission-guides',action='store_true',help='Guide diffuse continuations toward textured emitters')
+guiding=parser.add_mutually_exclusive_group()
+guiding.add_argument('--studio-emission-guides',dest='studio_emission_guides',
+                     action='store_const',const='fixed',help='Guide diffuse continuations toward textured emitters')
+guiding.add_argument('--studio-local-emission-guides',dest='studio_emission_guides',
+                     action='store_const',const='local',help='Weight emission proposals by projected cone size')
 parser.add_argument('--studio-hair',action='store_true',help='include evaluated hair in --studio')
 parser.add_argument('--studio-glass-normal',action='store_true',help='pack tangent normal XY with roughness for RT_STUDIO_NORMAL')
 parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
@@ -45,9 +49,9 @@ if args.classroom_fixtures:
 emission_guides=None
 if args.studio_emission_guides:
     if not args.studio:
-        parser.error('--studio-emission-guides requires --studio')
+        parser.error('emission guiding requires --studio')
     from studio_emission import EmissionGuides
-    emission_guides=EmissionGuides()
+    emission_guides=EmissionGuides(local=args.studio_emission_guides=='local')
 if args.studio_detail and not args.studio:
     parser.error('--studio-detail requires --studio')
 if args.studio_hair and not args.studio:

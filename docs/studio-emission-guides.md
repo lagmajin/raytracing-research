@@ -43,3 +43,45 @@ coverage, not variance. More hits did not improve overall error and median
 times increased. Reject default adoption on both backends. Empty guide
 tables leave the original sampling sequence unchanged. Test localized
 visibility and contribution gating before considering another rollout.
+
+## Local projected-size gate
+
+Use --studio-local-emission-guides instead of --studio-emission-guides.
+The sidecar marker is -1702. For distance d and RMS radius r, reject
+d > 32r before normalizing. With incidence cosine c and cone half angle
+theta use min(1/16, c sin²(theta)/2) instead of c/8. This is a heuristic
+proposal probability. Visibility is still traced. The cosine fallback
+and conditional density remain necessary. No additional GPU buffer.
+
+Same scene, 12 spp and 256 spp reference. Run compare_emission_guides.py
+with the multilayer Cycles EXR, three capture directories containing
+aov_bounced.exr and indirect_emission.exr per backend, and --layer Completo.
+Masks are common to all runs and use Cycles indirect luminance only.
+
+|API|Proposal|Linear beauty RMSE|Indirect MAE|Indirect RMSE, brightest 10%|Indirect RMSE, rest|
+|---|---|---:|---:|---:|---:|
+|DXR|off|.0565764|.00532233|.165196|.026411|
+|DXR|fixed|.0566075|.00533721|.166443|.026532|
+|DXR|local|.0565776|.00532103|.165231|.026400|
+|Vulkan|off|.0565211|.00531739|.164486|.023624|
+|Vulkan|fixed|.0565527|.00533215|.165739|.023759|
+|Vulkan|local|.0565229|.00531605|.164521|.023612|
+
+Of 2910 additional nonzero DXR emission pixels under fixed guiding, only
+480 were in the top decile. With local guiding these counts were 112 and
+19. Relative to off, local slightly improves MAE but still increases
+bright-region RMSE. One seed does not demonstrate a general improvement.
+Keep both options experimental. A tiny distant cone can be very bright:
+in the isolated normal-facing width .001 case, local reverted to cosine
+sampling and lost the advantage of fixed guiding.
+
+GPU dispatch times in milliseconds, three rotated rounds (off/fixed/local,
+fixed/local/off, local/off/fixed) with alternating API order. The separate
+Blender export reproduced the tested local metadata. Each final PFM
+byte-matched its own quality capture. The scene export ran concurrently
+during part of this timing run. Treat small differences as inconclusive.
+
+|API|Off|Fixed|Local|
+|---|---|---|---|
+|DXR|95.848, 92.484, 93.196|97.556, 95.919, 98.828|92.316, 94.516, 93.282|
+|Vulkan|112.669, 111.989, 110.408|113.669, 115.428, 113.810|122.483, 114.148, 109.622|
