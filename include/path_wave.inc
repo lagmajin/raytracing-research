@@ -807,13 +807,36 @@ V wfCosine(V n,float a,float b) {
 }
 // Recover the same proposal at the next surface without storing ray IDs.
 // History is per pixel, per cluster and valid only within this camera batch.
-uint wfContributionSlot(uint base,uint count,uint key,out uint shift) {
+#ifdef WF_EMISSION_PAIR
+float wfGroupPower(uint base,uint id,uint word) {
+    uint j=base+10u+12u*id;
+    uint s=(word>>(2u*id))&3u;
+    float v=s==0u ? .5 : s==1u ? .2 : s==2u ? .05 : 1.0;
+    return wfLoad(j+8u).w*wfLoad(j+9u).w*v;
+}
+#endif
+uint wfContributionSlot(uint base,uint count,uint key,uint historySlot,out uint shift) {
     shift=0u;
 #ifndef WF_ALBEDO_GUIDE
     if(count>=5u && (studioWord()&1048576u)!=0u && wfLoad(base+6u).w==-1703.0) {
         float groups=wfLoad(base+7u).w;
         if(groups>=1.0 && groups<=float(min(8u,(count-2u)/3u))) {
             uint groupId=min(uint(groups)-1u,uint(wfRand(key)*groups));
+#ifdef WF_EMISSION_PAIR
+            // Reserve draw two for the conditional cone/cosine mixture.
+            // Replay draws three and four before updating this pixel's history.
+            if(groups>1.0) {
+                wfRand(key);
+                uint alt=(groupId+1u+min(uint(groups)-2u,uint(wfRand(key)*(groups-1.0))))%uint(groups);
+#ifdef WF_EMISSION_NO_HISTORY
+                uint word=0u;
+#else
+                uint word=uint(wfLoad(historySlot).w);
+#endif
+                float x=wfGroupPower(base,groupId,word), y=wfGroupPower(base,alt,word);
+                if(wfRand(key)*(x+y)<y) groupId=alt;
+            }
+#endif
             shift=2u*groupId;
             return base+10u+12u*groupId;
         }
@@ -824,7 +847,7 @@ uint wfContributionSlot(uint base,uint count,uint key,out uint shift) {
 void wfEmissionFeedback(uint base,uint size,uint i,uint sampleNo,V dir,float distanceHit,V glow) {
     uint shift;
     uint j=wfContributionSlot(base,uint(wfLoad(base).x),
-        wfSeed(i)^sampleNo*0xa8f13c91u^0xc32a74e1u,shift);
+        wfSeed(i)^sampleNo*0xa8f13c91u^0xc32a74e1u,wfHistory(size,i),shift);
     if(j==0u) return;
     V delta=V(wfLoad(j).w,wfLoad(j+1u).w,wfLoad(j+4u).w)-wfLoad(wfRaySlot(size,i,0u)).xyz;
     float along=dot(delta,dir), r=1.5*wfLoad(j+5u).w;
@@ -857,7 +880,7 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
     uint j;
     if(contribution) {
         if(historySlot==0u) return;
-        j=wfContributionSlot(base,count,key,shift);
+        j=wfContributionSlot(base,count,key,historySlot,shift);
         if(j==0u) return;
         wfRand(key);
     } else j=base+10u+8u*min(uint(groups)-1u,uint(wfRand(key)*groups));

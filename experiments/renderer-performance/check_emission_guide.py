@@ -82,7 +82,30 @@ def trial(facing, width, n=1_000_000, local=False, visibility=None):
         print(facing, width, weight.mean(), 'partial cone')
 
 
+def check_pair():
+    # Exact discrete oracle for the two-candidate draw. The second group
+    # must cover every other slot once, including non-power-of-two counts.
+    for count in range(2, 9):
+        powers = np.arange(1, count+1, dtype=float)
+        for weights in (np.ones(count), powers, powers[::-1]):
+            probs = np.zeros(count)
+            for i in range(count):
+                others = [(i+1+k) % count for k in range(count-1)]
+                assert set(others) == set(range(count)) - {i}
+                for j in others:
+                    p = weights[j]/(weights[i]+weights[j])
+                    probs[i] += 1-p
+                    probs[j] += p
+            probs /= count*(count-1)
+            np.testing.assert_allclose(probs.sum(), 1)
+            if weights.min() == weights.max():
+                np.testing.assert_allclose(probs, 1/count)
+            else:
+                assert np.all(np.diff(probs[np.argsort(weights)]) > 0)
+
+
 if __name__ == '__main__':
+    check_pair()
     check_packing()
     check_packing(local=True)
     check_contribution()

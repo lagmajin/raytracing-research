@@ -132,3 +132,37 @@ CPU check_emission_guide.py passed. Single seed and DXR timing spikes
 preclude a reliable speed or convergence claim. Keep both opt-in.
 Sub1 a2a05462 and latest issues #22 there and #138 here reviewed for
 scope. No geometry or pixel-distribution model imported in this test.
+
+## Two distinct group candidates
+
+Compile both Wavefront variants with WF_EMISSION_PAIR=1 and use the same
+--studio-contribution-guides export. Starting with a uniform group, draw
+a random nonzero cyclic offset. Choose between the pair by area times
+mean radiance times visibility confidence. Selection and feedback replay
+the same draws, reserving draw two for the cone/cosine choice. No new rays
+or history storage. With five groups this scores two instead of five
+candidate powers compared with a full scan, but costs more than uniform.
+A dominant source can be considered at most 2/5 of the time.
+
+Related reading [Talbot 2005](https://scholarsarchive.byu.edu/etd/663/).
+This is conditional proposal selection, not a full RIS light estimator.
+Each group gives a full-support diffuse mixture. Integrating f/p_g over
+p_g gives the same integral for every g, so averaging over g needs no
+additional inverse group probability. The discrete CPU oracle checks
+counts 2 through 8. It does not prove shader floating-point equivalence.
+
+Same conditions as above, order off/on/on/off/off/on, re-run on a second
+drive after a failed output write. No failed jobs in the timing set.
+
+|API / mode|GPU ms|linear RMSE|display MAE|upper indirect RMSE|
+|---|---|---:|---:|---:|
+|DXR off|88.506,146.850,90.149|.0565764|8.47148|.165196|
+|DXR pair|92.870,88.626,92.360|.0565757|8.47165|.165202|
+|Vulkan off|105.841,109.303,108.591|.0565211|8.47198|.164486|
+|Vulkan pair|106.223,107.885,106.549|.0565206|8.47218|.164493|
+
+Vulkan reverse-order follow-up (on/off/off/on/off/on/on/off) gave off
+107.219,107.623,109.614,106.839 and on 109.242,108.219,109.701,107.015 ms.
+Combined seven-run medians 107.623 vs 107.885 ms. First apparent gain
+did not replicate. Final timed outputs matched quality captures byte for
+byte. Neither backend enabled by default. One seed, no convergence claim.
