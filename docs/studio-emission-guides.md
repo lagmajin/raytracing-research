@@ -276,3 +276,86 @@ Reference-selected masks can favor peaks in a noisy reference. Residual
 material, sampling and AOV differences remain unresolved. No global gain.
 CPU mixture checks and both shader builds passed, no full regression suite.
 Sub1 a2a05462 and latest issues #22 there and #138 here unchanged.
+
+## Selective last intersection
+
+Use the receiver export and build above, RT_RECEIVER_GUIDE=3,
+RT_TERMINAL_EMISSION=ON, depth 5. RT_TERMINAL_SELECT accepts 0 (full
+reference), 1 (wide proxy) and 2 (tight proxy). Unmarked files keep all
+terminal rays. Only a surviving kind-0 continuation at the penultimate
+vertex is considered. Glass and other delta continuations keep full support.
+An outgoing ray passing within 1.5 or 1 RMS radii of any emitter centroid
+keeps probability one. Outside, use clamp(2 max(beta),.25,1) or
+clamp(max(beta),.125,1), respectively. Mode 2 also skips subsequent
+BSDF work on ordinary terminal hits after emission. No earlier contribution
+is reweighted. With an independent Bernoulli draw the conditional mean
+of a retained contribution divided by survival probability equals the
+full contribution. This is a Monte Carlo argument, not a geometric proof
+of occlusion or a bitwise guarantee. The radius proxy can miss emitters.
+Related reading [ADRRS](https://cgg.mff.cuni.cz/~jirka/papers/2016/adrrs/index.htm)
+and [EARS](https://graphics.cg.uni-saarland.de/publications/rath-sig2022.html).
+Independent heuristic, no learned adjoint or online variance optimization.
+
+Same RTX 4070 Ti, 1920x1080, 12 spp seed 42, 17 lamps, same 256 spp
+reference, native hair, OCIO and render options. Counter-only build
+RT_TERMINAL_AUDIT=ON reuses indirect RGB for offered / sampled / retained
+counts in a separate beauty PFM run. Use terminal_budget.py counts FILM.
+Do not use this diagnostic for timing, quality, denoising or layer export.
+
+|Backend / mode|Offered|Subject to roulette|Traced|Saved|Linear RMSE vs Cycles|Largest absolute film channel change vs full|
+|---|---:|---:|---:|---:|---:|---:|
+|DXR wide|477180|80286|421314|11.71%|.056156933|.002075|
+|DXR tight|477180|156099|345431|27.61%|.056156944|.009475|
+|Vulkan wide|477126|80167|421304|11.70%|.056101343|.002075|
+|Vulkan tight|477126|155920|345565|27.57%|.056101359|.014129|
+
+These are terminal queue counts only. Full RMSE .056156932 / .056101342.
+Tight changed 1934 / 1940 of 2073600 pixels, one Vulkan pixel exceeded
+.01. Display MAE changed from 8.41721 / 8.41763 to 8.41723 / 8.41765.
+No convergence claim for other seeds, view changes or support misses.
+
+### Signed indirect budget
+
+Blender 4.3 OptiX, same 256 spp, depth 3 passes. In copies of the source
+blend set POINT energies to zero, then independently all lamp energies to
+zero. World strength zero. Keep all textures, frame and post settings.
+For Studio wide set RGB power fields of POINT records to zero in a copy
+of the WFL, preserving all slots and proxy data. Compare bounced layers.
+Run terminal_budget.py partition FULL.exr AREA.exr DARK.exr STUDIO_FULL
+STUDIO_AREA --layer Completo. The indirect split is estimated by subtraction
+of separate captures, so sampling differences and pass semantics matter.
+
+|Mean linear Y|Emissive transport|Area lamps|Point lamps|
+|---|---:|---:|---:|
+|Cycles|.000613777|.002826766|.001923087|
+|DXR|.000617662|.002634041|.001796747|
+|Vulkan|.000618963|.002635665|.001789280|
+
+Both lamp families are low by roughly 7%. Emissive transport is slightly
+higher. This localizes the residual, but does not prove a lamp intensity
+error. Investigate common BSDF/visibility and path-length terms before
+changing light units. No per-scene gain. Sub1 a2a05462 and latest issues
+22 there and 138 here unchanged.
+
+### Timing and decision
+
+GPU dispatch/workload ms, not startup or saving. Same builds and scene
+as above. Rotated order 012120201 followed by 20020220, reversing API
+order each pass. All measured trials below retained, including stalls.
+The initial quality renders are separate (tight DXR 346.167 ms and
+Vulkan 113.237 ms), not a first-frame speed guarantee. Final timed films
+were byte-identical to their respective quality captures.
+
+|API / mode|ms in trial order|median|
+|---|---|---:|
+|DXR full|162.591,95.893,97.673,99.707,98.877,145.699,153.049|99.707|
+|DXR wide|95.220,97.230,97.352|97.230|
+|DXR tight|97.407,97.668,94.862,99.064,96.653,97.494,139.170|97.494|
+|Vulkan full|115.859,115.226,117.419,140.697,113.749,118.546,114.119|115.859|
+|Vulkan wide|116.940,112.766,120.947|116.940|
+|Vulkan tight|112.850,113.441,115.310,114.202,113.135,112.995,113.187|113.187|
+
+RT_TERMINAL_SELECT=AUTO uses tight selection on Vulkan in the opt-in
+terminal + receiver level 3 profile. Set 0 for full evaluation. The
+regular build stays unchanged. DXR remains full under AUTO due to spikes
+and near-overlap in the first three trials. No cross-scene speed claim.

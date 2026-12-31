@@ -318,8 +318,10 @@ void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
 #ifdef WF_PATH_RESERVOIR
     if(bounce>0u) wfAcc(pathRecord(size,i)+3u*size,value);
 #endif
+#ifndef WF_TERMINAL_AUDIT
     if(bounce>0u && (studioWord()&1048576u)!=0u)
         wfAcc(wfHistory(size,i),value);
+#endif
     if(wfSplit()) {
         uint addr=wfSpec(size,i);
         F sum=wfLoad(addr);
@@ -1977,6 +1979,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 if(live) wfStore(i,wfLoad(wfHistory(size,i)+5u*size));
                 return;
             }
+#ifdef WF_TERMINAL_AUDIT
+            // Counter-only dispatch. No color or timing comparisons on this run.
+            if(live && (studioWord()&1048576u)!=0u) wfStore(i,wfLoad(wfHistory(size,i)));
+            return;
+#endif
             if((wfResearch()&8192u)!=0u) {
                 if(live) wfStore(i,wfLoad(wfHistory(size,i)+(studioStats()?17u*size:0u)));
                 return;
@@ -2993,6 +3000,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #ifdef WF_RECEIVER_GUIDE
             float emitterTag=1.0;
 #endif
+#if defined(WF_TERMINAL_SELECT) && WF_TERMINAL_SELECT >= 2
+            if(studio && last && kind<3u) {
+                // Emission has already been accumulated. Leave this lane
+                // inactive but participate in the queue barriers below.
+            } else
+#endif
             if(kind>=3u) {
                 if(kind==4u) wfAdd(size,i,beta*tint/wfNorm,bounce,0.0);
                 else if(dot(hit.xyz,d.xyz)<0.0) {
@@ -3636,7 +3649,48 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         beta=wfRand(toss)<keep ? beta/keep : V(0,0,0);
                     }
                 }
+#ifdef WF_TERMINAL_AUDIT
+                if(studio && (studioWord()&1048576u)!=0u && bounce+2u==wfDepth() &&
+                   max(beta.x,max(beta.y,beta.z))>0.0)
+                    wfAcc(wfHistory(size,i),V(1,0,0));
+#endif
+#if defined(WF_TERMINAL_EMISSION) && defined(WF_TERMINAL_SELECT)
+                // Only the last continuation is affected. NEE weights above
+                // already belong to the current vertex. Proxy misses retain
+                // support since centroid clusters do not bound geometry.
+                if(studio && bounce+2u==wfDepth() && kind==0u &&
+                   max(beta.x,max(beta.y,beta.z))>0.0 && wfLoad(studioBase).x>=5.0 &&
+                   wfLoad(studioBase+6u).w==-1705.0) {
+                    uint groups=min(min(8u,(uint(wfLoad(studioBase).x)-2u)/3u),uint(wfLoad(studioBase+7u).w));
+                    float peak=max(beta.x,max(beta.y,beta.z));
+                    float keep=clamp(peak*2.0,.25,1.0);
+#if WF_TERMINAL_SELECT >= 2
+                    keep=clamp(peak,.125,1.0);
+#endif
+                    for(uint g=0u;g<groups && keep<1.0;++g) {
+                        uint j=studioBase+10u+12u*g;
+                        V delta=V(wfLoad(j).w,wfLoad(j+1u).w,wfLoad(j+4u).w)-p;
+                        float r=wfLoad(j+5u).w;
+                        float axial=max(0.0,dot(delta,nextDir));
+#if WF_TERMINAL_SELECT >= 2
+                        if(dot(delta,delta)-axial*axial<=r*r) keep=1.0;
+#else
+                        if(dot(delta,delta)-axial*axial<=2.25*r*r) keep=1.0;
+#endif
+                    }
+                    uint coin=wfSeed(i)^sampleNo*0x73a4c75du^0x8642b19fu;
+#ifdef WF_TERMINAL_AUDIT
+                    if(keep<1.0 && (studioWord()&1048576u)!=0u)
+                        wfAcc(wfHistory(size,i),V(0,1,0));
+#endif
+                    beta=wfRand(coin)<keep ? beta/keep : V(0,0,0);
+                }
+#endif
                 if(!last && max(beta.x,max(beta.y,beta.z))>0.0) {
+#ifdef WF_TERMINAL_AUDIT
+                    if(studio && (studioWord()&1048576u)!=0u && bounce+2u==wfDepth())
+                        wfAcc(wfHistory(size,i),V(0,0,1));
+#endif
                     if(primarySplit) {
                         uint addr=wfSpec(size,i);
                         float share=specular ? 16777215.0 : wfShare(nextSpec,nextResponse);
