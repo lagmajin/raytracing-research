@@ -1422,10 +1422,22 @@ F studioResolve(uint i,uint size,WF_DIM dim,uint studioBase,uint samples) {
             if(x<0 || y<0 || x>=int(dim.x) || y>=int(dim.y) || (dx==0 && dy==0)) continue;
             uint j=uint(y)*dim.x+uint(x);
             F h=resolveGuide(j,size);
-            if(h.w<=0.0 || abs(h.w-g.w)>.035*min(h.w,g.w)) continue;
+            if(h.w<=0.0) continue;
             float similarity=sfClamp(10.0*dot(g.xyz,h.xyz)-9.0);
-            V other=queueMean(j).xyz;
+            F neighbor=queueMean(j);
+            V other=neighbor.xyz;
             float yo=signalY(other);
+            if(abs(h.w-g.w)>.035*min(h.w,g.w)) similarity=0.0;
+            // Test the brighter endpoint identically at both ends of each edge.
+            // One dominant sample has M2 close to N*(N-1)*mean^2.
+            float peak=max(yc,yo);
+            if(peak>0.0 && peak>8.0*min(yc,yo)) {
+                F bright=yc>yo ? center : neighbor;
+                V m2=queueMoments(yc>yo ? i : j,size).xyz;
+                float denom=bright.w*(bright.w-1.0)*dot(bright.xyz,bright.xyz);
+                float dominance=dot(m2,V(1,1,1))/max(denom,1e-18);
+                similarity=max(similarity,sfClamp((dominance-.65)*4.0));
+            }
             float gap=(yc-yo)/(.002+yc+yo);
             flux+=(other-center.xyz)*(similarity*((1.0/24.0)/(1.0+.1*gap*gap)));
         }
@@ -2747,6 +2759,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
             }
             // Choose one lobe with its mixture weight, preserving partial metallic maps.
+            V offsetNormal=n;
             float dielectricWeight=1.0, interfaceF=0.0;
             V baseTint=tint;
             if(metal>=0.0) {
@@ -2759,7 +2772,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     // Diffuse attenuation cancels its selection probability.
                     float x=1.0-sfClamp(dot(n,-d.xyz));
                     float f0=transmission.x;
-                    float prob=f0+(1.0-f0)*x*x*x*x*x;
+                    // At grazing incidence rough microfacets do not all see the
+                    // grazing macro angle. Limit the diffuse attenuation by gloss.
+                    float prob=f0+max(0.0,1.0-rough-f0)*x*x*x*x*x;
                     interfaceF=prob;
                     if(wfRand(lobeSeed)<prob) {
                         finish=3u;
@@ -2949,7 +2964,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         u=float(uint(wfRand(areaState)*16777216.0)^flip)/16777216.0;
                         v=float(uint(wfRand(areaState)*16777216.0)^flip)/16777216.0;
 #endif
-                        V org=p+n*1e-5;
+                        V org=p+offsetNormal*1e-5;
 #ifdef WF_DI_RES
                         WF_DIM dimDI=wfDimensions();
                         uint tileDI=256u+32u*((i/dimDI.x)*18u/dimDI.y)+(i%dimDI.x)*32u/dimDI.x;
@@ -3202,9 +3217,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             }
                             if(WF_ROUTE==2) bin=(dir.x<0.0 ? 1u : 0u)|(dir.z<0.0 ? 2u : 0u);
                             V directSpec;
-                            V reflectance=metal>=0.0 && finish==3u ? wfMetal(tint,-d.xyz,dir,rough) : tint;
-                            if(finish==4u) reflectance=dot(n,dir)<0.0 ? transmission : reflectance+.075*transmission*(1.0-reflectance);
-                            V response=wfResponse(reflectance,n,axis,-d.xyz,dir,finish,rough,transmission,studioBase,directSpec);
+                            V response;
                             // Analytically average the two direct responses for an
                             // explicit Studio light. Only continuation needs a lobe draw.
                             if(interfaceF>0.0 && studio) {
@@ -3214,6 +3227,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 directSpec=wfResponse(fresnel,n,axis,-d.xyz,dir,3u,rough,transmission,studioBase,unusedSpec);
                                 response=(baseTint*(1.0-interfaceF)+directSpec)/dielectricWeight;
                                 directSpec/=dielectricWeight;
+                            } else {
+                                V reflectance=metal>=0.0 && finish==3u ? wfMetal(tint,-d.xyz,dir,rough) : tint;
+                                if(finish==4u) reflectance=dot(n,dir)<0.0 ? transmission : reflectance+.075*transmission*(1.0-reflectance);
+                                response=wfResponse(reflectance,n,axis,-d.xyz,dir,finish,rough,transmission,studioBase,directSpec);
                             }
                             float share=primarySplit ? (specular ? 16777215.0 : wfShare(directSpec,response)) : 0.0;
                             V energy=incoming*response*w*(float(lightCount)/(3.14159265*wfNorm));
@@ -3409,6 +3426,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     beta=wfRand(coin)<q ? beta/q : V(0,0,0);
                 }
 #endif
+                // After NEE, thin low-throughput Studio continuations. The independent
+                // draw does not perturb the emitter, lens or BSDF dimensions.
+                if(studio && !last && kind==0u && finish!=4u && WF_ROUTE!=55 && wfResearch()==0u) {
+                    float peak=max(beta.x,max(beta.y,beta.z));
+                    float keep=clamp(peak*5.0,bounce==0u ? .625 : .25,1.0);
+                    uint coin=wfSeed(i)^sampleNo*0xa24baed5u^bounce*0xc2b2ae35u^0x512bb63bu;
+                    beta=wfRand(coin)<keep ? beta/keep : V(0,0,0);
+                }
                 // Thin only diffuse suffixes, after direct lighting. Independent
                 // coin leaves the BSDF and light dimensions unchanged.
                 if(WF_ROUTE==55 && !last && kind==0u && finish==0u && metal<=0.0 && skin<=0.0 && !specular) {
@@ -3426,7 +3451,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         float share=specular ? 16777215.0 : wfShare(nextSpec,nextResponse);
                         wfStore(addr,F(wfLoad(addr).xyz,share));
                     }
-                    wfSaveRay(size,i,p+n*(dot(n,nextDir)<0.0 ? -1e-5 : 1e-5),
+                    wfSaveRay(size,i,p+offsetNormal*(dot(offsetNormal,nextDir)<0.0 ? -1e-5 : 1e-5),
                         normalize(nextDir),beta,pdf,kind!=0u);
 #ifdef WF_PATH_RESERVOIR
                     if(bounce==0u && kind==0u && finish==0u && metal<=0.0 && skin<=0.0 &&
