@@ -1,0 +1,13 @@
+api,mode,candidates,rays,omitted
+dxr,wide-count,325430866,151345396,891185
+dxr,fine-reference-count,205553243,152236584,0
+dxr,fine-bracket-count,205513143,151666736,569848
+dxr,fine-wide-count,192839156,151345396,891185
+dxr,reference-count,344598117,152236584,0
+dxr,bracket-count,344537989,151666736,569848
+vulkan,wide-count,325002830,151341227,891169
+vulkan,fine-reference-count,211365660,152232392,0
+vulkan,fine-bracket-count,205178393,151662768,569624
+vulkan,fine-wide-count,192508966,151341227,891169
+vulkan,reference-count,353509234,152232392,0
+vulkan,bracket-count,344093159,151662768,569624

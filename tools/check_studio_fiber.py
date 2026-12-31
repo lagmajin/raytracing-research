@@ -18,6 +18,9 @@ def test():
     bundle = [sample('oriented8',145)]*2
     assert choose(ref+bundle,'vulkan')=='oriented8'
     assert choose(fast+bundle,'dxr')=='oriented8'
+    finer = [sample('oriented16',120)]*2
+    assert choose(fast+bundle+finer,'dxr')=='oriented16'
+    assert choose(ref+bundle+finer+[sample('oriented16',130,error=1e-6)],'vulkan')=='oriented8'
     assert choose(fast+bundle+[sample('oriented8',140,error=1e-7)],'dxr') is None
     row = sample('selected',210)
     row['gpu'][2]=480

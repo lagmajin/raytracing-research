@@ -64,7 +64,7 @@ modes=sys.argv[4:]
 calibrate=modes[-1:] == ['--calibrate']
 if calibrate:
     modes.pop()
-    if stages or modes[0]!='selected' or any(m not in ('selected','rotate','oriented2','oriented','oriented8') and not re.fullmatch('leaf(512|1024|2048|4096|8192|16384|32768)',m) for m in modes):
+    if stages or modes[0]!='selected' or any(m not in ('selected','rotate','oriented2','oriented','oriented8','oriented16') and not re.fullmatch('leaf(512|1024|2048|4096|8192|16384|32768)',m) for m in modes):
         raise ValueError('Calibration requires resident selected and leaf sizes or rotated bundles')
 for api in ('dxr','vulkan'):
     records=[]
@@ -104,10 +104,15 @@ for api in ('dxr','vulkan'):
             a.fiber_blas={'compare-linear':'contiguous','compare-spatial':'spatial','compare-single':'single'}[mode]
             a.fiber_shadow='compare-hits'
         frame_mode=mode.removesuffix('-count')
-        framed=frame_mode in ('directions','rotate','oriented','oriented2','oriented8')
+        framed=frame_mode in ('directions','rotate','oriented','oriented2','oriented8','oriented16')
         if framed:
             a.fiber_blas=frame_mode
             a.fiber_shadow='obb-count' if mode.endswith('-count') else 'auto'
+        study=mode.removeprefix('fine-')
+        interval=study in ('bracket','bracket-wide','bracket-count','wide-count','reference-count')
+        if interval:
+            a.fiber_blas='oriented16' if mode.startswith('fine-') else 'oriented8'
+            a.fiber_shadow=('stable-count' if api=='dxr' else 'full-count') if study=='reference-count' else study
         cmd,env=command(a,film,True)
         # Keep the reference fixed even after enabling tuned dispatch in Auto.
         for key in ('RT_WFL_DIAGNOSTIC','RT_WFL_LAST','RT_STUDIO_STAGES','RT_STUDIO_TIGHT',
@@ -138,7 +143,9 @@ for api in ('dxr','vulkan'):
             count=int(re.search(r'fiber_blas=(\d+)',text)[1])
             rotated=int(re.search(r'fiber_rotations=(\d+)',text)[1])
             assert count>0 and rotated==(0 if frame_mode=='directions' else count)
-        if framed or mode.startswith(('forest','compare-','leaf','obb','density')):
+        if interval:
+            assert int(re.search(r'fiber_rotations=(\d+)',text)[1])==int(re.search(r'fiber_blas=(\d+)',text)[1])>0
+        if interval or framed or mode.startswith(('forest','compare-','leaf','obb','density')):
             assert 'fiber_blas=' in text
             assert 'studio_local='+env['RT_STUDIO_LOCAL']+'\n' in text
         elif mode in ('selected','calibrated'):assert 'studio_local='+('stable' if api=='dxr' else '128')+'\n' in text
@@ -150,6 +157,13 @@ for api in ('dxr','vulkan'):
         assert rgb.shape==(1080,1920,3) and np.isfinite(rgb).all()
         if mode.startswith('density'):
             assert 'fiber_density_range=' in text
+        if interval and mode.endswith('-count'):
+            candidates,rays,omitted=map(int,rgb.sum(axis=(0,1),dtype=np.float64))
+            assert candidates>0 and rays>0 and omitted>=0
+            stats=dict(api=api,mode=mode,candidates=candidates,rays=rays,omitted=omitted)
+            prefix.with_suffix('.counts').write_text(json.dumps(stats))
+            print(stats,flush=True)
+            continue
         if (framed and mode.endswith('-count')) or mode in ('obb-count','density-obb-count','obb-lite-count'):
             tested,skipped,hits=map(int,rgb.sum(axis=(0,1),dtype=np.float64))
             assert tested>0 and 0<=skipped<=tested and 0<=hits<=tested-skipped

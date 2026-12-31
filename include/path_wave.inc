@@ -1017,7 +1017,7 @@ bool wfNativeMasked(uint maskBits,V o,V d,float limit,bool shadow,float commonT,
         if(query.CandidateType()==CANDIDATE_PROCEDURAL_PRIMITIVE) {
             Quad f=quads[query.CandidateInstanceID()+query.CandidatePrimitiveIndex()];
             float depthT=wfFiberRoot(o,d,f.p,f.u,f.v,limit,f.uv0.x,f.n0,f.nU.x);
-            if((WF_ROUTE==39 || WF_ROUTE==42) && shadow) {
+            if((WF_ROUTE==39 || WF_ROUTE==42 || WF_ROUTE==44 || WF_ROUTE==45 || WF_ROUTE==46 || WF_ROUTE==48) && shadow) {
                 a.x+=1.0;
                 if(depthT==-2.0) a.y+=1.0;
                 if(depthT>0.0) a.z+=1.0;
@@ -1102,7 +1102,7 @@ bool wfNativeMasked(uint maskBits,V o,V d,float limit,bool shadow,float commonT,
         if(rayQueryGetIntersectionTypeEXT(query,false)==gl_RayQueryCandidateIntersectionAABBEXT) {
             TriangleData f=triangles[rayQueryGetIntersectionInstanceCustomIndexEXT(query,false)+RT_PRIMITIVE(query,false)];
             float depthT=wfFiberRoot(o,d,f.a.xyz,f.b.xyz-f.a.xyz,f.c.xyz-f.a.xyz,limit,f.normal.x,f.normal.xyz,f.normal.w);
-            if((WF_ROUTE==39 || WF_ROUTE==42) && shadow) {
+            if((WF_ROUTE==39 || WF_ROUTE==42 || WF_ROUTE==44 || WF_ROUTE==45 || WF_ROUTE==46 || WF_ROUTE==48) && shadow) {
                 a.x+=1.0;
                 if(depthT==-2.0) a.y+=1.0;
                 if(depthT>0.0) a.z+=1.0;
@@ -1661,7 +1661,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(live) i=wfIndex(6u*size+i,3u);
     } else if(adaptive && phase==0u && step==0u) {
         if(sampleNo>samples) {
-            if(WF_ROUTE==32 || WF_ROUTE==33 || WF_ROUTE==36 || (WF_ROUTE==39 || WF_ROUTE==42)) {
+            if(WF_ROUTE==32 || WF_ROUTE==33 || WF_ROUTE==36 || WF_ROUTE==44 || WF_ROUTE==45 || WF_ROUTE==46 || WF_ROUTE==48 || (WF_ROUTE==39 || WF_ROUTE==42)) {
                 if(live) wfStore(i,wfLoad(wfHistory(size,i)+5u*size));
                 return;
             }
@@ -1751,7 +1751,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         wfStore(wfHistory(size,i)+size,F(0,0,0,0));
     if((WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29 || (WF_ROUTE>=31 && WF_ROUTE<=33)) && phase==1u && bounce==0u && live)
         fiberReset(size,i);
-    if(((WF_ROUTE==32 || WF_ROUTE==33) ? phase==1u : ((WF_ROUTE==36 || (WF_ROUTE==39 || WF_ROUTE==42)) && phase==0u)) && bounce==0u && sampleNo==0u && live && studioFrame()==0u)
+    if(((WF_ROUTE==32 || WF_ROUTE==33) ? phase==1u : ((WF_ROUTE==36 || WF_ROUTE==44 || WF_ROUTE==45 || WF_ROUTE==46 || WF_ROUTE==48 || (WF_ROUTE==39 || WF_ROUTE==42)) && phase==0u)) && bounce==0u && sampleNo==0u && live && studioFrame()==0u)
         wfStore(wfHistory(size,i)+5u*size,F(0,0,0,0));
     sampleNo+=studioFrame()*samples;
 #ifdef WF_DI_RETRY
@@ -2176,7 +2176,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
-                if(WF_ROUTE>=19 && WF_ROUTE<=42) {
+                if(WF_ROUTE>=19 && WF_ROUTE<=48) {
                     F flux=wfLoad(weightSlot+i);
                     V tr=V(1,1,1);
                     bool reused=false;
@@ -2232,14 +2232,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         float commonT=(wfFlags()&4096u)!=0u ? .909*wfLoad(studioBase+1023u).y : 0.0;
                         // T=exp(-tau). Only stop for a known contractive achromatic medium.
                         float cutoff=WF_ROUTE==21 || WF_ROUTE==23 ? 1.0/65536.0 : WF_ROUTE==22 ? 1.0/1024.0 : -1.0;
-                        if(WF_ROUTE==27 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41) {
+                        if(WF_ROUTE==27 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41 || WF_ROUTE==45) {
                             // Budget per channel of the pre-filter sample. wfAdd receives
                             // normalized energy; Welford multiplies by samples at retirement.
                             V energy=abs(flux.xyz);
                             float peak=max(energy.x,max(energy.y,energy.z));
                             cutoff=min(.001,1e-6/(max(peak,1e-20)*float(samples)*float(wfDepth())));
                         }
-                        if(WF_ROUTE==24 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41) {
+                        if(WF_ROUTE==24 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41 || WF_ROUTE==45) {
                             // Limit the omitted addend to < 1/4 ULP of both FP32 sums.
                             // A zero channel forces traversal down to zero transmittance.
                             V budget=abs(wfLoad(i).xyz);
@@ -2259,8 +2259,34 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     cutoff=min(cutoff,rounded);
                             }
                         }
+                        // Interval for remaining RGB is [0, abs(flux)*T]. Refine at
+                        // unstable samples instead of interpolating across visibility jumps.
+                        if(WF_ROUTE==43 || WF_ROUTE==44 || WF_ROUTE==47 || WF_ROUTE==48) {
+                            V energy=abs(flux.xyz);
+                            float peak=max(energy.x,max(energy.y,energy.z));
+                            F prior=wfLoad(wfBasePlanes()*size+i);
+                            F moment=wfLoad((wfBasePlanes()+1u)*size+i);
+                            float lim=.18*max(.02,length(prior.xyz));
+                            float boundary=prior.w*(prior.w-1.0)*lim*lim;
+                            bool refine=prior.w<5.0 || moment.w>0.0 ||
+                                dot(moment.xyz,V(1,1,1))<=1.5*boundary;
+                            float eps=WF_ROUTE>=47 ? .0001 : .000001;
+                            cutoff=eps/(max(peak,1e-20)*float(samples)*float(wfDepth()));
+                            if(refine) {
+                                V sums=abs(wfLoad(i).xyz);
+                                if(bounce>0u) sums=min(sums,abs(wfLoad(wfHistory(size,i)).xyz));
+                                V cap=sums*(1.0/67108864.0)/max(energy,V(1e-20,1e-20,1e-20));
+                                cutoff=min(cutoff,min(cap.x,min(cap.y,cap.z)));
+                            }
+                            if(cutoff>=1.0 && commonT>0.0 && commonT<1.0) {
+                                if(WF_ROUTE==44 || WF_ROUTE==48) wfAcc(wfHistory(size,i)+5u*size,V(0,0,1));
+                                return;
+                            }
+                        }
                         if(commonT<=0.0 || commonT>=1.0) cutoff=-1.0;
                         bool blocked=wfNative(o.xyz,direction,o.w,true,commonT,cutoff,nearHit,farHit,slot);
+                        if(WF_ROUTE==44 || WF_ROUTE==45 || WF_ROUTE==46 || WF_ROUTE==48)
+                            wfAcc(wfHistory(size,i)+5u*size,V(farHit.x,1,0));
                         if((WF_ROUTE==39 || WF_ROUTE==42)) wfAcc(wfHistory(size,i)+5u*size,farHit.xyz);
                         if(WF_ROUTE==36) {
                             F h2,a2; uint k2;

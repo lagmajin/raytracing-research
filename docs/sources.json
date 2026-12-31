@@ -168,6 +168,10 @@
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
       "commit": "89be725110b01906d9b0afcaefe976f17091405e",
+      "reviewedNotes": {
+        "experiments/rendering/319-bounded-radiance-interpolant/note.md": "af717442",
+        "experiments/rendering/321-volume-integral-bracket/note.md": "ff7dac8d"
+      },
       "topics": [
         "experiments/rendering/311-sparse-retest/note.md",
         "experiments/rendering/310-rolling-gate/note.md",
@@ -564,6 +568,7 @@
       "name": "lagmajin/led-research",
       "branch": "main",
       "commit": "f7e24f3351738f0667b473da889f216176cfc72a",
+      "reviewedNotes": {"experiments/radiometry/212-motion/note.md": "f7e24f33"},
       "topics": [
         "experiments/simulation/29-importance-sampling/note.md",
         "renderer/office_mixed_denoise.py",

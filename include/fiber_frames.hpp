@@ -55,10 +55,10 @@ std::vector<FiberFrame> orientStrands(It first,std::vector<unsigned>& sizes,Axis
     if(!value) return {};
     std::string mode=value;
     bool rotate=mode!="directions";
-    if(rotate && mode!="rotate" && mode!="oriented" && mode!="oriented2" && mode!="oriented8") return {};
+    if(rotate && mode!="rotate" && mode!="oriented" && mode!="oriented2" && mode!="oriented8" && mode!="oriented16") return {};
     if(std::getenv("RT_STUDIO_LOCAL") && std::string(std::getenv("RT_STUDIO_LOCAL"))=="compare-hits")
         throw std::runtime_error("Paired hit diagnostics require a common instance frame");
-    unsigned groups=mode=="rotate"?1:mode=="oriented2"?2:mode=="oriented8"?8:4;
+    unsigned groups=mode=="rotate"?1:mode=="oriented2"?2:mode=="oriented16"?16:mode=="oriented8"?8:4;
     std::vector<unsigned> batches;
     std::vector<FiberFrame> frames;
     unsigned offset=0;
@@ -66,7 +66,7 @@ std::vector<FiberFrame> orientStrands(It first,std::vector<unsigned>& sizes,Axis
         auto it=first+offset;
         std::vector<FiberVec> dirs(n);
         std::vector<unsigned> labels(n);
-        std::array<FiberVec,8> centers{};
+        std::array<FiberVec,16> centers{};
         for(unsigned i=0;i<n;++i) dirs[i]=fiberUnit(axis(it[i]));
         centers[0]=dirs[0];
         for(unsigned k=1;k<groups;++k) {
@@ -78,7 +78,7 @@ std::vector<FiberFrame> orientStrands(It first,std::vector<unsigned>& sizes,Axis
             }
         }
         for(int step=0;step<4;++step) {
-            std::array<FiberVec,8> sums{};
+            std::array<FiberVec,16> sums{};
             for(unsigned i=0;i<n;++i) {
                 unsigned label=0;
                 double best=0;

@@ -11,7 +11,7 @@ import studio_profiles
 LEAVES = (512,1024,2048,4096,8192,16384,32768)
 
 
-FRAMES = ('rotate','oriented2','oriented','oriented8')
+FRAMES = ('rotate','oriented2','oriented','oriented8','oriented16')
 
 def profile(a):
     path = studio_profiles.history_file(a)
