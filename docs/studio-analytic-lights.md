@@ -76,8 +76,13 @@ each ON film. About 83% were in the top half of the rightmost sixth
 of the frame. This 0.1% accounted for about 21.5% of squared Y error.
 Classroom stores Cycles direct/indirect sample clamps 5.5/3 and glossy
 filter 1.2. Junkshop stores 0/0 and 0.5. The reference script does not
-explicitly override sample clamps. Check an unclamped reference and
-portal visibility independently before attributing this to either one.
+explicitly override sample clamps. A separate 512 spp OptiX diagnostic with both clamps disabled
+and the same frame, depth and resolution raised Cycles mean Y from .22544
+to .32581 and peak Y from 2.98 to 62.97. Against that alternate reference,
+stock ON linear RGB RMSE was 1.55202 / 1.55204 and P99.9 absolute Y error
+was 33.37 / 33.35. The original scores above are unchanged. The source
+clamps materially affect this comparison, but disabling them does not
+resolve the transport mismatch. Portal visibility remains unisolated.
 No final-film clamp was applied to force agreement.
 
 ## Optional solid-angle sampling
