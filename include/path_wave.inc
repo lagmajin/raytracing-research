@@ -991,6 +991,9 @@ V wfOpticalResult(U tau,float commonT) {
 }
 bool wfNativeMasked(uint maskBits,V o,V d,float limit,bool shadow,float commonT,float threshold,out F h,out F a,out uint k) {
     U tau=U(0u,0u,0u,0u);
+    uint visited[32];
+    if((WF_ROUTE==49 || WF_ROUTE==50) && shadow)
+        for(uint n=0u;n<32u;++n) visited[n]=0u;
     uint nearest=0xffffffffu, tie=0xffffffffu;
     if(threshold>=0.0) threshold*=wfFiberScale(commonT);
     k=0u; h=F(1,1,1,0); a=F(0,0,0,0);
@@ -1017,6 +1020,32 @@ bool wfNativeMasked(uint maskBits,V o,V d,float limit,bool shadow,float commonT,
         if(query.CandidateType()==CANDIDATE_PROCEDURAL_PRIMITIVE) {
             Quad f=quads[query.CandidateInstanceID()+query.CandidatePrimitiveIndex()];
             float depthT=wfFiberRoot(o,d,f.p,f.u,f.v,limit,f.uv0.x,f.n0,f.nU.x);
+            // Pilot only: count a ray once per instance, including noncontiguous callbacks.
+            if((WF_ROUTE==49 || WF_ROUTE==50) && shadow) {
+                WF_DIM dims=wfDimensions();
+                uint pixels=dims.x*dims.y;
+#ifdef WF_DX
+                uint instanceKey=query.CandidateInstanceIndex();
+#else
+                uint instanceKey=rayQueryGetIntersectionInstanceIdEXT(query,false);
+#endif
+                if(instanceKey<1024u && pixels>=8192u) {
+                    uint wordIndex=instanceKey>>5u,bitMask=1u<<(instanceKey&31u);
+                    bool firstVisit=(visited[wordIndex]&bitMask)==0u;
+                    visited[wordIndex]|=bitMask;
+#ifdef WF_DX
+                    uint at=pixels+3u*instanceKey;
+                    InterlockedAdd(counters[at],1u);
+                    if(firstVisit) InterlockedAdd(counters[at+1u],1u);
+                    if(depthT>0.0) InterlockedAdd(counters[at+2u],1u);
+#else
+                    uint at=wfHistory(pixels,instanceKey)+4u*pixels;
+                    atomicAdd(state[at].x,1u);
+                    if(firstVisit) atomicAdd(state[at].y,1u);
+                    if(depthT>0.0) atomicAdd(state[at].z,1u);
+#endif
+                }
+            }
             if((WF_ROUTE==39 || WF_ROUTE==42 || WF_ROUTE==44 || WF_ROUTE==45 || WF_ROUTE==46 || WF_ROUTE==48) && shadow) {
                 a.x+=1.0;
                 if(depthT==-2.0) a.y+=1.0;
@@ -1102,6 +1131,32 @@ bool wfNativeMasked(uint maskBits,V o,V d,float limit,bool shadow,float commonT,
         if(rayQueryGetIntersectionTypeEXT(query,false)==gl_RayQueryCandidateIntersectionAABBEXT) {
             TriangleData f=triangles[rayQueryGetIntersectionInstanceCustomIndexEXT(query,false)+RT_PRIMITIVE(query,false)];
             float depthT=wfFiberRoot(o,d,f.a.xyz,f.b.xyz-f.a.xyz,f.c.xyz-f.a.xyz,limit,f.normal.x,f.normal.xyz,f.normal.w);
+            // Pilot only: count a ray once per instance, including noncontiguous callbacks.
+            if((WF_ROUTE==49 || WF_ROUTE==50) && shadow) {
+                WF_DIM dims=wfDimensions();
+                uint pixels=dims.x*dims.y;
+#ifdef WF_DX
+                uint instanceKey=query.CandidateInstanceIndex();
+#else
+                uint instanceKey=rayQueryGetIntersectionInstanceIdEXT(query,false);
+#endif
+                if(instanceKey<1024u && pixels>=8192u) {
+                    uint wordIndex=instanceKey>>5u,bitMask=1u<<(instanceKey&31u);
+                    bool firstVisit=(visited[wordIndex]&bitMask)==0u;
+                    visited[wordIndex]|=bitMask;
+#ifdef WF_DX
+                    uint at=pixels+3u*instanceKey;
+                    InterlockedAdd(counters[at],1u);
+                    if(firstVisit) InterlockedAdd(counters[at+1u],1u);
+                    if(depthT>0.0) InterlockedAdd(counters[at+2u],1u);
+#else
+                    uint at=wfHistory(pixels,instanceKey)+4u*pixels;
+                    atomicAdd(state[at].x,1u);
+                    if(firstVisit) atomicAdd(state[at].y,1u);
+                    if(depthT>0.0) atomicAdd(state[at].z,1u);
+#endif
+                }
+            }
             if((WF_ROUTE==39 || WF_ROUTE==42 || WF_ROUTE==44 || WF_ROUTE==45 || WF_ROUTE==46 || WF_ROUTE==48) && shadow) {
                 a.x+=1.0;
                 if(depthT==-2.0) a.y+=1.0;
@@ -1661,6 +1716,21 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(live) i=wfIndex(6u*size+i,3u);
     } else if(adaptive && phase==0u && step==0u) {
         if(sampleNo>samples) {
+            if(WF_ROUTE==49 || WF_ROUTE==50) {
+                if(live) {
+                    V stats=V(0,0,0);
+                    if(i<1024u && size>=8192u) {
+#ifdef WF_DX
+                        uint at=size+3u*i;
+                        stats=V(float(counters[at]),float(counters[at+1u]),float(counters[at+2u]));
+#else
+                        stats=V(state[wfHistory(size,i)+4u*size].xyz);
+#endif
+                    }
+                    wfStore(i,F(stats,0));
+                }
+                return;
+            }
             if(WF_ROUTE==32 || WF_ROUTE==33 || WF_ROUTE==36 || WF_ROUTE==44 || WF_ROUTE==45 || WF_ROUTE==46 || WF_ROUTE==48 || (WF_ROUTE==39 || WF_ROUTE==42)) {
                 if(live) wfStore(i,wfLoad(wfHistory(size,i)+5u*size));
                 return;
@@ -1753,6 +1823,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         fiberReset(size,i);
     if(((WF_ROUTE==32 || WF_ROUTE==33) ? phase==1u : ((WF_ROUTE==36 || WF_ROUTE==44 || WF_ROUTE==45 || WF_ROUTE==46 || WF_ROUTE==48 || (WF_ROUTE==39 || WF_ROUTE==42)) && phase==0u)) && bounce==0u && sampleNo==0u && live && studioFrame()==0u)
         wfStore(wfHistory(size,i)+5u*size,F(0,0,0,0));
+    if((WF_ROUTE==49 || WF_ROUTE==50) && phase==0u && bounce==0u && sampleNo==0u && live && studioFrame()==0u && i<1024u && size>=8192u) {
+#ifdef WF_DX
+        uint at=size+3u*i;
+        counters[at]=0u; counters[at+1u]=0u; counters[at+2u]=0u;
+#else
+        state[wfHistory(size,i)+4u*size]=U(0,0,0,0);
+#endif
+    }
     sampleNo+=studioFrame()*samples;
 #ifdef WF_DI_RETRY
     // Keep physical dispatch headers separate from logical frame time.
@@ -2176,7 +2254,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
-                if(WF_ROUTE>=19 && WF_ROUTE<=48) {
+                if(WF_ROUTE>=19 && WF_ROUTE<=50) {
                     F flux=wfLoad(weightSlot+i);
                     V tr=V(1,1,1);
                     bool reused=false;
@@ -2232,14 +2310,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         float commonT=(wfFlags()&4096u)!=0u ? .909*wfLoad(studioBase+1023u).y : 0.0;
                         // T=exp(-tau). Only stop for a known contractive achromatic medium.
                         float cutoff=WF_ROUTE==21 || WF_ROUTE==23 ? 1.0/65536.0 : WF_ROUTE==22 ? 1.0/1024.0 : -1.0;
-                        if(WF_ROUTE==27 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41 || WF_ROUTE==45) {
+                        if(WF_ROUTE==27 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41 || WF_ROUTE==45 || WF_ROUTE==49) {
                             // Budget per channel of the pre-filter sample. wfAdd receives
                             // normalized energy; Welford multiplies by samples at retirement.
                             V energy=abs(flux.xyz);
                             float peak=max(energy.x,max(energy.y,energy.z));
                             cutoff=min(.001,1e-6/(max(peak,1e-20)*float(samples)*float(wfDepth())));
                         }
-                        if(WF_ROUTE==24 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41 || WF_ROUTE==45) {
+                        if(WF_ROUTE==24 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41 || WF_ROUTE==45 || WF_ROUTE==49) {
                             // Limit the omitted addend to < 1/4 ULP of both FP32 sums.
                             // A zero channel forces traversal down to zero transmittance.
                             V budget=abs(wfLoad(i).xyz);

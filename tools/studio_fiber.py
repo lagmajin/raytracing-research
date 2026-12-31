@@ -11,7 +11,7 @@ import studio_profiles
 LEAVES = (512,1024,2048,4096,8192,16384,32768)
 
 
-FRAMES = ('rotate','oriented2','oriented','oriented8','oriented16','oriented32','adaptive')
+FRAMES = ('rotate','oriented2','oriented','oriented8','oriented16','oriented32','oriented64','guided','adaptive')
 
 def profile(a):
     path = studio_profiles.history_file(a)
@@ -24,6 +24,57 @@ def profile(a):
     else:
         stamp = 0
     return path.with_suffix(f'.hair-{stamp}.json')
+
+
+def traffic_plan(leaves):
+    # Reward avoidable candidate work weighted by distinct visits.
+    cost=[]
+    for leaf in leaves:
+        total=0.
+        for tests,visits,hits in leaf:
+            if not (0<=hits<=tests and 0<=visits<=tests and bool(tests)==bool(visits)):
+                raise ValueError('Invalid strand traffic')
+            total+=(tests-hits)*(1+visits/max(1,tests))
+        cost.append(total)
+    if not cost or not sum(cost):
+        raise ValueError('No measurable strand misses')
+    mean=sum(cost)/len(cost)
+    return ''.join('1' if c<.05*mean else '2' if c<.2*mean else '3' if c<.6*mean else '4' for c in cost)
+
+
+def valid_plan(plan):
+    return isinstance(plan,str) and 0<len(plan)<=1024 and not set(plan)-set('1234')
+
+
+def read_plan(a):
+    path=profile(a)
+    if path:
+        try:
+            return traffic_plan(json.loads(path.with_suffix('.visits').read_text())['leaves'])
+        except (OSError,ValueError,KeyError,TypeError):
+            pass
+    return None
+
+
+def decode_traffic(rgb,log):
+    import re
+    def field(name):
+        match=re.search(name+r'=(\d[0-9,]*)',log)
+        if not match:
+            raise ValueError('Missing '+name)
+        return match[1].strip(',')
+    base=int(field('fiber_instance_base'))
+    counts=[int(k) for k in field('fiber_leaf_counts').split(',')]
+    flat=rgb.reshape(-1,3)
+    if (len(flat)<8192 or base+sum(counts)>1024 or sum(counts)!=int(field('fiber_blas'))
+            or flat[:base].any() or flat[base+sum(counts):].any()
+            or not (0<=flat.min() and flat.max()<2**24)):
+        raise ValueError('Unsupported fiber pilot size or invalid counters')
+    leaves=[]
+    for n in counts:
+        leaves.append(flat[base:base+n].astype(int).tolist())
+        base+=n
+    return dict(leaves=leaves,plan=traffic_plan(leaves))
 
 
 def load_class(row):
@@ -82,9 +133,12 @@ def save(a, rows):
     path = profile(a)
     if leaf is None or path is None:
         return None
+    plan=getattr(a,'fiber_plan',None)
+    if leaf=='guided' and not valid_plan(plan):
+        return None
     path.parent.mkdir(exist_ok=True,parents=True)
     with tempfile.NamedTemporaryFile(mode='w',dir=path.parent,delete=False) as f:
-        json.dump(dict(version=1,leaf=leaf,rows=rows),f,allow_nan=False)
+        json.dump(dict(version=1,leaf=leaf,rows=rows,plan=plan),f,allow_nan=False)
     Path(f.name).replace(path)
     return leaf
 
@@ -99,6 +153,10 @@ def lookup(a):
         record = json.loads(path.read_text()) if path else {}
         leaf = record.get('leaf')
         if record.get('version')==1 and ((type(leaf) is int and leaf in (0,)+LEAVES) or leaf in FRAMES):
+            if leaf=='guided':
+                if not valid_plan(record.get('plan')):
+                    return fallback
+                a.fiber_plan=record['plan']
             return leaf
     except (OSError,ValueError,AttributeError):
         pass

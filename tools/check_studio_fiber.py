@@ -6,6 +6,15 @@ def sample(mode, ms, other=0, error=0):
 
 
 def test():
+    from studio_fiber import traffic_plan,valid_plan
+    assert traffic_plan([[[10,5,10]],[[100,60,0]]])=='14'
+    assert not valid_plan('03') and valid_plan('4321')
+    try:
+        traffic_plan([[[1,2,0]]])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('bad visit count')
     ref = [sample('selected',220),sample('selected',221)]
     fast = [sample('leaf4096',199),sample('leaf4096',201)]
     assert choose(ref+fast,'vulkan')==4096

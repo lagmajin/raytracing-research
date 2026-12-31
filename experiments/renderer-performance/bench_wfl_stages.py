@@ -64,7 +64,7 @@ modes=sys.argv[4:]
 calibrate=modes[-1:] == ['--calibrate']
 if calibrate:
     modes.pop()
-    if stages or modes[0]!='selected' or any(m not in ('selected','rotate','oriented2','oriented','oriented8','oriented16','oriented32','adaptive') and not re.fullmatch('leaf(512|1024|2048|4096|8192|16384|32768)',m) for m in modes):
+    if stages or modes[0]!='selected' or any(m not in ('selected','rotate','oriented2','oriented','oriented8','oriented16','oriented32','oriented64','guided','adaptive') and not re.fullmatch('leaf(512|1024|2048|4096|8192|16384|32768)',m) for m in modes):
         raise ValueError('Calibration requires resident selected and leaf sizes or rotated bundles')
 for api in ('dxr','vulkan'):
     records=[]
@@ -104,7 +104,7 @@ for api in ('dxr','vulkan'):
             a.fiber_blas={'compare-linear':'contiguous','compare-spatial':'spatial','compare-single':'single'}[mode]
             a.fiber_shadow='compare-hits'
         frame_mode=mode.removesuffix('-count')
-        framed=frame_mode in ('directions','rotate','oriented','oriented2','oriented8','oriented16','oriented32','adaptive')
+        framed=frame_mode in ('directions','rotate','oriented','oriented2','oriented8','oriented16','oriented32','oriented64','guided','adaptive')
         if framed:
             a.fiber_blas=frame_mode
             a.fiber_shadow='obb-count' if mode.endswith('-count') else 'auto'
@@ -115,7 +115,16 @@ for api in ('dxr','vulkan'):
             if mode.startswith('local-'):a.fiber_blas='adaptive'
             if mode.startswith('dense-'):a.fiber_blas='oriented32'
             a.fiber_shadow=('stable-count' if api=='dxr' else 'full-count') if study=='reference-count' else study
+        if mode=='pilot':
+            a.fiber_blas='oriented32'
+            a.fiber_shadow='traffic-stable' if api=='dxr' else 'traffic'
+        if mode in ('plan-reference-count','max-reference-count'):
+            interval=True
+            a.fiber_blas='guided' if mode.startswith('plan-') else 'oriented64'
+            a.fiber_shadow='stable-count' if api=='dxr' else 'full-count'
         cmd,env=command(a,film,True)
+        if getattr(a,'fiber_blas',None)=='guided':
+            assert env['RT_FIBER_FOREST']=='guided', 'Run pilot first'
         # Keep the reference fixed even after enabling tuned dispatch in Auto.
         for key in ('RT_WFL_DIAGNOSTIC','RT_WFL_LAST','RT_STUDIO_STAGES','RT_STUDIO_TIGHT',
                     'RT_STUDIO_FIBER','RT_STUDIO_LINKS'):
@@ -149,7 +158,7 @@ for api in ('dxr','vulkan'):
             assert 'fiber_layout_histogram=' in text
         if interval:
             assert int(re.search(r'fiber_rotations=(\d+)',text)[1])==int(re.search(r'fiber_blas=(\d+)',text)[1])>0
-        if interval or framed or mode.startswith(('forest','compare-','leaf','obb','density')):
+        if mode=='pilot' or interval or framed or mode.startswith(('forest','compare-','leaf','obb','density')):
             assert 'fiber_blas=' in text
             assert 'studio_local='+env['RT_STUDIO_LOCAL']+'\n' in text
         elif mode in ('selected','calibrated'):assert 'studio_local='+('stable' if api=='dxr' else '128')+'\n' in text
@@ -161,6 +170,27 @@ for api in ('dxr','vulkan'):
         assert rgb.shape==(1080,1920,3) and np.isfinite(rgb).all()
         if mode.startswith('density'):
             assert 'fiber_density_range=' in text
+        if mode=='pilot':
+            import studio_fiber
+            base=int(re.search(r'fiber_instance_base=(\d+)',text)[1])
+            counts=list(map(int,re.search(r'fiber_leaf_counts=([0-9,]+)',text)[1].strip(',').split(',')))
+            assert base+sum(counts)<=1024 and sum(counts)==int(re.search(r'fiber_blas=(\d+)',text)[1])
+            flat=rgb.reshape(-1,3)
+            assert not flat[:base].any() and not flat[base+sum(counts):].any()
+            assert flat.max()<2**24 and flat.min()>=0
+            leaves=[]
+            for n in counts:
+                leaves.append(flat[base:base+n].astype(int).tolist())
+                base+=n
+            plan=studio_fiber.traffic_plan(leaves)
+            payload=json.dumps(dict(leaves=leaves,plan=plan,peak=peak,
+                times=re.search(r'studio_frames_ms=([0-9.,eE+-]+)',text)[1]))
+            prefix.with_suffix('.visits').write_text(payload)
+            dest=studio_fiber.profile(a).with_suffix('.visits')
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_text(payload)
+            print(api,plan,flat.sum(axis=0,dtype=np.float64),flush=True)
+            continue
         if interval and mode.endswith('-count'):
             candidates,rays,omitted=map(int,rgb.sum(axis=(0,1),dtype=np.float64))
             assert candidates>0 and rays>0 and omitted>=0
@@ -212,4 +242,5 @@ for api in ('dxr','vulkan'):
 
     if calibrate:
         import studio_fiber
+        a.fiber_plan=studio_fiber.read_plan(a)
         print('calibration', api, studio_fiber.save(a,records),flush=True)

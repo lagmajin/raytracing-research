@@ -85,7 +85,7 @@ class Studio:
             entry(f,k.title(),k,str(v))
         f = page('Paths')
         entry(f,'Profile','profile','production',engine.PROFILES)
-        entry(f,'Hair BLAS (Production)','fiber_blas','auto',('auto','single','spatial','density','rotate','directions','oriented2','oriented','oriented8','oriented16','oriented32','adaptive'))
+        entry(f,'Hair BLAS (Production)','fiber_blas','auto',('auto','single','spatial','density','rotate','directions','oriented2','oriented','oriented8','oriented16','oriented32','oriented64','guided','adaptive'))
         entry(f,'Vulkan job scheduling','gpu_schedule','independent',('independent','serialized'))
         entry(f,'Fiber shadows','fiber_shadow','auto',('auto','default','stable','pixel','shared-dsm','bundle','bundle-stable','obb','obb-lite','bracket','bracket-wide'))
         note(f,'Offline Production WFL beauty. Auto BLAS uses calibration or defaults to DXR split and Vulkan single. Auto shadows use stable on DXR and default on Vulkan. Maps and cutoffs can change visibility.')

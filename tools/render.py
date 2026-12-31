@@ -225,6 +225,13 @@ def command(a,film,studio,*,inline=False,feedback=None):
         forest='spatial' if leaf else 'single'
         if leaf in studio_fiber.FRAMES:
             forest,leaf=leaf,4096
+    if forest=='guided':
+        import studio_fiber
+        plan=getattr(a,'fiber_plan',None) or studio_fiber.read_plan(a)
+        if studio_fiber.valid_plan(plan) and leaf==4096:
+            env['RT_FIBER_PLAN']=plan
+        else:
+            forest='oriented32'
     if fiber!='default' or forest!='single':
         if (not studio or inline or study or aux or a.guides or a.backend not in ('dxr','vulkan')
                 or getattr(a,'profile','production')!='production' or getattr(a,'cuda_oidn',False)
@@ -237,7 +244,41 @@ def command(a,film,studio,*,inline=False,feedback=None):
     return cmd,env
 
 
+def prepare_fiber_plan(a,film,studio):
+    # Explicit guided mode only. Auto never starts a pilot unprompted.
+    import copy
+    import studio_fiber
+    if getattr(a,'fiber_leaf',4096)!=4096:
+        raise ValueError('Guided mode requires 4096-strand leaves')
+    plan=studio_fiber.read_plan(a)
+    if not plan:
+        pilot=copy.copy(a)
+        pilot.fiber_blas='oriented32'
+        pilot.fiber_shadow='traffic-stable' if a.backend=='dxr' else 'traffic'
+        path=film.with_suffix('.traffic.pfm')
+        cmd,env=command(pilot,path,studio)
+        env.update(RT_STUDIO_FRAMES='1',RT_STUDIO_TIMING='1')
+        result=subprocess.run(cmd,env=env,cwd=ROOT,capture_output=True,check=True)
+        log=(result.stdout+result.stderr).decode(errors='replace')
+        try:
+            data=studio_fiber.decode_traffic(read_pfm(path,dtype=np.float32),log)
+        except ValueError as error:
+            print('Fiber pilot fallback to 32:',error,file=sys.stderr)
+            a.fiber_blas='oriented32'
+            return
+        plan=data['plan']
+        dest=studio_fiber.profile(a)
+        if dest:
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode='w',dir=dest.parent,delete=False) as f:
+                json.dump(data,f)
+            Path(f.name).replace(dest.with_suffix('.visits'))
+    a.fiber_plan=plan
+
+
 def render(a,film,studio):
+    if getattr(a,'fiber_blas',None)=='guided':
+        prepare_fiber_plan(a,film,studio)
     feedback={}
     cmd,env=command(a,film,studio,feedback=feedback)
     if not feedback:
@@ -262,8 +303,8 @@ def main():
     p.add_argument('--profile',choices=studio_profiles.PROFILES,default='production')
     p.add_argument('--serialize-gpu',action='store_true',help='Queue concurrent offline Vulkan WFL jobs on the shared submission gate')
     p.add_argument('--fiber-leaf',type=int,choices=[512,1024,2048,4096,8192,16384,32768],default=4096)
-    p.add_argument('--fiber-blas',choices=['single','spatial','contiguous','density','directions','rotate','oriented','oriented2','oriented8','oriented16','oriented32','adaptive','auto'],default='single',
-                   help='Native strand BLAS layout for Production WFL beauty')
+    p.add_argument('--fiber-blas',choices=['single','spatial','contiguous','density','directions','rotate','oriented','oriented2','oriented8','oriented16','oriented32','oriented64','guided','adaptive','auto'],default='single',
+                   help='Production WFL hair layout. Guided collects one pilot on cache miss')
     p.add_argument('--fiber-shadow',choices=['auto','default','transmit','knots','tau16','tau10','light','tau16-light','tau-safe','shared-dsm','bundle','pixel','stable','bundle-stable','axis','axis-stable','direct-cell','optical','obb','obb-stable','obb-lite','obb-lite-stable','bracket','bracket-wide'],
                    default='default',help='Studio fiber shadow experiments. Shared maps and optical cutoffs can change visibility or adaptive sampling.')
     p.add_argument('--route',choices=studio_profiles.ROUTES,default='base')

@@ -56,10 +56,10 @@ std::vector<FiberFrame> orientStrands(It first,std::vector<unsigned>& sizes,Axis
     if(!value) return {};
     std::string mode=value;
     bool rotate=mode!="directions";
-    if(rotate && mode!="rotate" && mode!="oriented" && mode!="oriented2" && mode!="oriented8" && mode!="oriented16" && mode!="oriented32" && mode!="adaptive") return {};
+    if(rotate && mode!="rotate" && mode!="oriented" && mode!="oriented2" && mode!="oriented8" && mode!="oriented16" && mode!="oriented32" && mode!="adaptive" && mode!="oriented64" && mode!="guided") return {};
     if(std::getenv("RT_STUDIO_LOCAL") && std::string(std::getenv("RT_STUDIO_LOCAL"))=="compare-hits")
         throw std::runtime_error("Paired hit diagnostics require a common instance frame");
-    unsigned fixedGroups=mode=="oriented32"?32:mode=="rotate"?1:mode=="oriented2"?2:mode=="oriented16"?16:mode=="oriented8"?8:4;
+    unsigned fixedGroups=mode=="oriented64"?64:mode=="oriented32"?32:mode=="rotate"?1:mode=="oriented2"?2:mode=="oriented16"?16:mode=="oriented8"?8:4;
     std::vector<unsigned> batches;
     std::vector<FiberFrame> frames;
     unsigned offset=0;
@@ -101,9 +101,18 @@ std::vector<FiberFrame> orientStrands(It first,std::vector<unsigned>& sizes,Axis
         mid=std::max(.70*medianScore,ranked[ranked.size()/3]);
         offset=0;
     }
+    std::string plan;
+    if(mode=="guided") {
+        if(const char* raw=std::getenv("RT_FIBER_PLAN")) plan=raw;
+        if(plan.size()!=sizes.size() || plan.find_first_not_of("1234")!=std::string::npos)
+            throw std::runtime_error("Invalid per-leaf fiber plan");
+        std::cerr<<"fiber_plan="<<plan<<"\n";
+    }
+    std::vector<unsigned> layout;
     unsigned leaf=0;
     for(unsigned n:sizes) {
-        unsigned groups=fixedGroups;
+        unsigned groups=plan.empty()?fixedGroups:16u*unsigned(plan[leaf++]-'0');
+        auto before=batches.size();
         if(!scores.empty()) {
             double s=scores[leaf++];
             unsigned level=(n<512 || s<1e-6 || s<low)?0:
@@ -114,19 +123,22 @@ std::vector<FiberFrame> orientStrands(It first,std::vector<unsigned>& sizes,Axis
         auto it=first+offset;
         std::vector<FiberVec> dirs(n);
         std::vector<unsigned> labels(n);
-        std::array<FiberVec,32> centers{};
+        std::array<FiberVec,64> centers{};
         for(unsigned i=0;i<n;++i) dirs[i]=fiberUnit(axis(it[i]));
         centers[0]=dirs[0];
+        // Only the latest seed changes the nearest-axis distance.
+        std::vector<double> closest(n);
         for(unsigned k=1;k<groups;++k) {
             double best=2;
-            for(auto d:dirs) {
-                double score=0;
-                for(unsigned j=0;j<k;++j) score=std::max(score,std::abs(fiberDot(d,centers[j])));
+            for(unsigned i=0;i<n;++i) {
+                auto d=dirs[i];
+                double score=closest[i];
+                closest[i]=score=std::max(score,std::abs(fiberDot(d,centers[k-1])));
                 if(score<best) {best=score;centers[k]=d;}
             }
         }
         for(int step=0;step<4;++step) {
-            std::array<FiberVec,32> sums{};
+            std::array<FiberVec,64> sums{};
             for(unsigned i=0;i<n;++i) {
                 unsigned label=0;
                 double best=0;
@@ -165,9 +177,15 @@ std::vector<FiberFrame> orientStrands(It first,std::vector<unsigned>& sizes,Axis
             }
             frames.push_back(frame);
         }
+        layout.push_back(unsigned(batches.size()-before));
         std::copy(sorted.begin(),sorted.end(),it);
     }
     if(!scores.empty()) std::cerr<<"fiber_layout_histogram="<<bins[0]<<","<<bins[1]<<","<<bins[2]<<"\n";
+    if(layout.size()<=1024) {
+        std::cerr<<"fiber_leaf_counts=";
+        for(auto count:layout) std::cerr<<count<<",";
+        std::cerr<<"\n";
+    }
     sizes.swap(batches);
     return frames;
 }

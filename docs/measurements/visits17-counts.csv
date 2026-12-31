@@ -1,0 +1,7 @@
+api,mode,candidates,rays,omitted
+dxr,max-reference-count,89356060,152236584,0
+dxr,dense-reference-count,118707549,152236584,0
+dxr,plan-reference-count,92538749,152236584,0
+vulkan,max-reference-count,92443199,152232392,0
+vulkan,dense-reference-count,123015022,152232392,0
+vulkan,plan-reference-count,95976028,152232392,0

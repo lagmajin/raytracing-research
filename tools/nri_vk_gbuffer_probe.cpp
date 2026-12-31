@@ -2379,6 +2379,7 @@ private:
                 [](const GpuTriangleInfo& f){return wave_studio::FiberVec{f.c[0]-f.a[0],f.c[1]-f.a[1],f.c[2]-f.a[2]};},
                 [](const GpuTriangleInfo& f,int k){return .5*(double(f.a[k])+f.c[k]);});
             size_t frameIndex=0;
+            std::cerr<<"fiber_instance_base=1\n";
             std::cerr<<"fiber_rotations="<<fiberFrames.size()<<"\n";
             if(wave_studio::compareFibers()) {
                 plan.instances.push_back({split,1,{}});

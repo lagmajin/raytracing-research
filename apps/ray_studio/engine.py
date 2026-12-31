@@ -253,7 +253,7 @@ def render(source, opts, emit, preview=False, session=None):
                         if api=='dxr' and fiber in ('obb','obb-lite'):
                             fiber+='-stable'
                         cmd.extend(['--fiber-shadow',fiber])
-                    if opts.get('fiber_blas') in ('auto','spatial','density','rotate','directions','oriented2','oriented','oriented8','oriented16','oriented32','adaptive'):
+                    if opts.get('fiber_blas') in ('auto','spatial','density','rotate','directions','oriented2','oriented','oriented8','oriented16','oriented32','oriented64','guided','adaptive'):
                         cmd.extend(['--fiber-blas',opts['fiber_blas']])
                 if profile=='custom':
                     cmd.extend(['--route',opts.get('route','base')])

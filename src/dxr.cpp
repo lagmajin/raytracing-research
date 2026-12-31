@@ -2546,6 +2546,7 @@ int main(int argc,char** argv) {
             }
             UINT j=0;
             size_t frameIndex=0;
+            std::cerr<<"fiber_instance_base="<<instances.size()<<"\n";
             for(UINT batch:strandSizes) {
                 hg.AABBs.AABBCount=batch;
                 hg.AABBs.AABBs.StartAddress=hb->GetGPUVirtualAddress()+j*sizeof(hairBounds[0]);
@@ -3301,7 +3302,7 @@ int main(int argc,char** argv) {
         }
         const uint64_t mapBytes=(cacheFlags&0x8000u) ? 4*std::min<uint64_t>(mixPixels,65536) : 0;
         // Native local studio queues leave the global queue headers unused.
-        const uint64_t studioIndex=(localStudy.sharedHair() || (pathFlags&1572864u) || (studioSequence.tag&1117184u)==1114112u) ? 32ull+8ull*scene.width*scene.height : 0;
+        const uint64_t studioIndex=(localStudy.route==49 || localStudy.route==50 || localStudy.sharedHair() || (pathFlags&1572864u) || (studioSequence.tag&1117184u)==1114112u) ? 32ull+8ull*scene.width*scene.height : 0;
         const uint64_t shadowHistoryBytes=shadowHistoryEnabled(study) ? 8ull*scene.width*scene.height : 0;
         auto counter=d.buffer(shadowHistoryBytes+studioIndex+headerBytes+mapBytes+(varianceGuard ? 4*mixPixels : 0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto counterRead=d.buffer((globalPath && studioService ? headerBytes : 28)*submitPasses+(lodHD ? ray_lod::Request::resultBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
