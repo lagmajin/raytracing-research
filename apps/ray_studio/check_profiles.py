@@ -13,11 +13,19 @@ import studio_profiles as policy
 def check():
     for backend in ('dxr','vulkan'):
         for route in policy.ROUTES:
-            studio=route in policy.STUDIO
+            studio=route in policy.STUDIO or route in policy.PILOTS
             a=SimpleNamespace(profile='custom',route=route,backend=backend,guides=None,spp=4,depth=4)
             env={}
             cmd=[] if studio else ['--path-global']
             policy.configure(a,studio,False,cmd,env)
+            if route in policy.BIN_LAYOUTS:
+                assert env['RT_BIN_LAYOUT']==policy.BIN_LAYOUTS[route]
+                env={}
+                policy.configure(a,True,False,[],env)
+                assert env['RT_BIN_LAYOUT']==policy.BIN_LAYOUTS[route]
+            if route in policy.LAYOUTS:
+                assert ('--path-half' in cmd)==('packed' in route)
+                assert ('--path-wave-sort' in cmd)==('sorted' in route)
             if route in policy.LOCAL:
                 assert env['RT_PATH_STUDY']==route and cmd==['--path-adaptive']
             if route in policy.STUDIO:

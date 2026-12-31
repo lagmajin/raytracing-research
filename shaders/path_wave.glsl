@@ -10,6 +10,19 @@ vec3 wfCamera(uint i,float a,float b) {
 }
 vec3 wfSky(uint i,vec3 d){return environmentLight(i,d,vec3(1),1u,wfEye());}
 uint wfLights(){return sceneLights();}
+#ifdef WF_HOT_BIN
+// Alias the padded tail following five vec4s per light.
+#ifdef WF_VECTOR_BIN
+layout(std430,set=0,binding=9) readonly buffer BinWords { uvec4 wfBinWords[]; };
+uint wfHotBin(uint mid){
+    uvec4 bins=wfBinWords[5u*wfLights()+(mid>>2u)];
+    return bins[mid&3u];
+}
+#else
+layout(std430,set=0,binding=9) readonly buffer BinWords { uint wfBinWords[]; };
+uint wfHotBin(uint mid){return wfBinWords[20u*wfLights()+mid];}
+#endif
+#endif
 uint wfSeed(uint i){return i;}
 vec3 wfEmitter(vec4 a,vec3 outgoing,out float projected) {
     TriangleData tri=triangles[floatBitsToUint(a.w)];
@@ -20,6 +33,16 @@ vec3 wfEmitter(vec4 a,vec3 outgoing,out float projected) {
 vec3 wfLight(uint k,vec3 p,float u,float v,out vec3 d,out float t,out float projected) {
     LightData l=lights[k];
     vec3 a,b,c;
+#ifdef WF_SHARE_EMITTER
+    if(subgroupAllEqual(k)) {
+        a=b=c=vec3(0);
+        if(gl_SubgroupInvocationID==subgroupBroadcastFirst(gl_SubgroupInvocationID))
+            trianglePositions(l.meta.y,triangles[l.meta.y],a,b,c);
+        a=subgroupBroadcastFirst(a);
+        b=subgroupBroadcastFirst(b);
+        c=subgroupBroadcastFirst(c);
+    } else
+#endif
     trianglePositions(l.meta.y,triangles[l.meta.y],a,b,c);
     d=samplePoint(l,a,b,c,vec2(u,v))-p;
     t=length(d); d/=max(t,1e-8);
@@ -40,8 +63,12 @@ bool wfProxyHit(vec3 o,vec3 d,float low,float high,out vec4 h,out vec4 a,out uin
     if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionTriangleEXT) return false;
     uint index=RT_PRIMITIVE(q,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
     uint mid=triangles[index].ids.y;
+#ifdef WF_HOT_BIN
+    bin=wfHotBin(mid);
+#else
     uint k=materials[mid].kind;
     bin=k==5u ? (materials[mid].finishData.x==2u ? 2u : 1u) : k==0u ? 0u : 3u;
+#endif
     h=vec4(normalize(triangles[index].normal.xyz),rayQueryGetIntersectionTEXT(q,true));
     a=vec4(rayQueryGetIntersectionBarycentricsEXT(q,true),uintBitsToFloat(mid),uintBitsToFloat(index));
     return true;

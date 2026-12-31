@@ -10,6 +10,9 @@
   "repositories": [
     {"name": "KhronosGroup/Vulkan-Samples", "branch": "main", "commit": "6a38c1d909a233a2a5ac26f57e6235d1733aa42c", "topics": ["samples/api/hello_triangle_1_3/hello_triangle_1_3.cpp per-frame fences"]},
     {"name": "NVIDIA-RTX/RTXPT", "branch": "main", "commit": "303b408ab81790a5051abd7573830b7a4112eb8e", "topics": ["Docs/Design.md delta continuations and V-Buffer overview"]},
+    {"name": "facebookresearch/HairMSNN", "branch": "main", "commit": "da10b8305b3c50a1001df01c699f9974fbcb144a", "topics": ["README overview and MIT license, scalar pilot #137 only"]},
+    {"name": "Arcanous98/gabor_fields", "branch": "main", "commit": "009816f8dac566f343c292caddb231cab6a6099a", "topics": ["README overview and LICENSE.md (MIT), independent clipped kernel test #136"]},
+    {"name": "treder/MonteCarloGMM", "branch": "main", "commit": "571331411334c9fce7979b31630f048588f3fa04", "topics": ["README and MIT license, independent scalar mixture pilot #138"]},
     {"name": "iRath96/ears", "branch": "master", "commit": "4bf4049e00d512f7c92af7cd2ba0267db7b24440", "topics": ["README, EARS paper and recursive_path.cpp cost/second moment fields, no source integration"]},
     {"name": "NVIDIA-RTX/RTXDI", "branch": "main", "commit": "fdbd9b36dc55827b67a03f926e78cfad9b1c1c57", "topics": ["README overview", "Doc/RestirGI.md radiance and visibility"]},
     {"name": "jbikker/tinybvh", "branch": "main", "commit": "58439efd892f6738f7ffc4e7fcf3cd50ecb9a3b2", "topics": ["tiny_bvh.h", "tiny_bvh_base.h:BVH8_CWBVH", "kernels/traverse_cwbvh.slang"]},

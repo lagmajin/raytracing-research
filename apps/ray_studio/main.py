@@ -89,6 +89,7 @@ class Studio:
         note(f,'Production preserves the original renderer. Preview samples long shadows and diffuse paths. Interactive samples shadows only. Balanced selects conservatively by GPU and scene type.')
         note(f,'Reference disables the extra Studio indirect filter. It retains the material model and adaptive resolve.')
         note(f,'Custom selects one experiment. Offline studies pause the GPU session. CPU and AOV capture keep their original paths.')
+        note(f,'Pilot routes use simplified Studio materials. Compare pilot-nrc and pilot-pt only against pilot-base.')
         f = page('Surface')
         note(f,'Select a material after Preview. Edit its RT definition, then Apply and render.')
         self.material = entry(f,'Material','material','',[])

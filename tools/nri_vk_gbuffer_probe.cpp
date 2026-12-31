@@ -1425,7 +1425,7 @@ public:
                  <<" sync2="<<sampling_.studioSync<<" wide="<<sampling_.studioWide;
     }
     double elapsedMs(uint32_t beginIndex, uint32_t endIndex) const {
-        if((stagePending_ || beginIndex==3) && sampling_.studioBudget) {
+        if((stagePending_ || beginIndex==3 || (beginIndex==2 && sampling_.pathWave)) && sampling_.studioBudget) {
             VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
             VkPhysicalDeviceMemoryProperties2 mem{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
             mem.pNext=&budget;
@@ -1834,7 +1834,11 @@ private:
             for(size_t j=0;j<weights.size();++j) packedLights[first+trainer.leafPosition[j]].meta[0]=uint32_t(j);
             std::cout<<"learned_light_training_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<"\n";
         }
-        const VkDeviceSize lightBufferBytes = VkDeviceSize(packedLights.size()) * sizeof(GpuLightInfo);
+        const bool hotBins=sampling_.pathWave && std::getenv("RT_BIN_LAYOUT");
+        static_assert(sizeof(GpuLightInfo)==80);
+        if(hotBins && packedLights.size()!=lights_.size()) throw std::runtime_error("Material bins require plain lights");
+        const VkDeviceSize lightBytes=VkDeviceSize(packedLights.size()) * sizeof(GpuLightInfo);
+        const VkDeviceSize lightBufferBytes=lightBytes+(hotBins ? ((scene.materials.size()+3)/4)*16 : 0);
         if (lightBufferBytes > maxStorageRange)
             throw std::runtime_error("area-light data exceeds this device's maxStorageBufferRange");
         lightBuffer_ = makeBuffer(physical_, device_, std::max<VkDeviceSize>(lightBufferBytes, sizeof(GpuLightInfo)),
@@ -2182,7 +2186,16 @@ private:
         // Triangle indices and optional panel metadata are resolved after the
         // learned-tree tail is built. Preserve those updates in every mode.
         std::copy(lights_.begin(),lights_.end(),packedLights.begin());
-        if (lightBufferBytes) std::memcpy(lightBuffer_.mapped, packedLights.data(), size_t(lightBufferBytes));
+        if(lightBytes) std::memcpy(lightBuffer_.mapped, packedLights.data(), size_t(lightBytes));
+        if(hotBins) {
+            if(materials.size()!=scene.materials.size()) throw std::runtime_error("Unexpected material count");
+            auto* bins=static_cast<uint32_t*>(lightBuffer_.mapped)+lightBytes/4;
+            std::fill_n(bins,(lightBufferBytes-lightBytes)/4,0u);
+            for(size_t i=0;i<materials.size();++i) {
+                const auto& m=materials[i];
+                bins[i]=m.kind==5u ? (m.finish==2u ? 2u : 1u) : m.kind==0u ? 0u : 3u;
+            }
+        }
         if(sampling_.localScene && lightBufferBytes)
             uploads_.promote(physical_,device_,lightBuffer_,lightBufferBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         if(sampling_.connections) {
@@ -2264,6 +2277,14 @@ private:
             }
             std::cerr<<"studio_aabbs="<<count<<"\n";
         }
+        const bool identityIndex=sampling_.pathWave && !sampling_.spatialLeaf && std::getenv("RT_IDENTITY_INDEX");
+        if(identityIndex) {
+            spatialIndices_=makeBuffer(physical_,device_,vertices.size()*sizeof(uint32_t),
+                VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true,true);
+            auto* indices=static_cast<uint32_t*>(spatialIndices_.mapped);
+            for(size_t j=0;j<vertices.size();++j) indices[j]=uint32_t(j);
+        }
         if(sampling_.minimizeOverlap && !sampling_.spatialLeaf)
             throw std::runtime_error("overlap splitting requires spatial BLAS");
         if(sampling_.spatialLeaf) {
@@ -2338,7 +2359,7 @@ private:
             geometry.vertexStride = sampling_.vertexStride();
             geometry.maxVertex = range.count*3 - 1;
             geometry.indexType = VK_INDEX_TYPE_NONE_KHR;
-            if(sampling_.spatialLeaf) {
+            if(sampling_.spatialLeaf || identityIndex) {
                 geometry.vertexData.deviceAddress=bufferAddress(vertexBuffer.buffer);
                 geometry.maxVertex=uint32_t(vertices.size()-1);
                 geometry.indexType=VK_INDEX_TYPE_UINT32;
@@ -4872,7 +4893,8 @@ int main(int argc, char** argv) {
             std::vector<VkExtensionProperties> extensions(extensionCount);
             vkCheck(vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, extensions.data()),
                     "vkEnumerateDeviceExtensionProperties");
-            if((sampling.interactive || (sampling.pathOptions&512u) || (sampling.pathWave && std::getenv("RT_GRID_WAVE"))) && std::getenv("RT_STUDIO_STAGES") && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
+            if(((sampling.pathWave && std::getenv("RT_STUDIO_TIMING")) ||
+                ((sampling.interactive || (sampling.pathOptions&512u) || (sampling.pathWave && std::getenv("RT_GRID_WAVE"))) && std::getenv("RT_STUDIO_STAGES"))) && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
                 return !std::strcmp(e.extensionName,VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
             })) {
                 rayQueryExtensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);

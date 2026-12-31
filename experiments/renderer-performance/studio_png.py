@@ -148,6 +148,10 @@ class StudioPNG:
         cp.cuda.get_current_stream().synchronize()
         self.stream = cp.cuda.Stream(non_blocking=True)
         self.guide = cp.empty_like(self.src) if albedo else None
+        self.restore_l2 = None
+        if self.filmic and os.getenv('RT_CUDA_FILMIC_L2') == '1':
+            from filmic_l2 import hint_cube
+            self.restore_l2 = hint_cube(self.stream, self.cube)
         self.oidn = Denoiser(dll,self.stream,self.src,self.dst,self.guide)
         self.slots = [(None if direct else pinned(self.rgba.shape,np.float32),pinned(self.shape,np.uint8)) for _ in range(2)]
         self.pending = [None,None]
@@ -235,6 +239,9 @@ class StudioPNG:
         self.completion.shutdown()
         self.writer.shutdown()
         self.stream.synchronize()
+        if self.restore_l2:
+            self.restore_l2()
+            self.restore_l2 = None
         if self.compress:
             self.compress.shutdown()
         if self.film:

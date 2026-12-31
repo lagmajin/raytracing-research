@@ -979,8 +979,12 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
         h.xyz=normalize(f.n0+uv.x*f.nU+uv.y*f.nV);
         if(dot(h.xyz,cross(f.u,f.v))<0.0) h.xyz=-h.xyz;
     }
+#ifdef WF_HOT_BIN
+    k=wfHotBin(mid);
+#else
     Material m=materials[mid];
     k=m.kind==4u ? ((m.texturePad.x&127u)==2u ? 2u : 1u) : m.kind==0u ? 0u : 3u;
+#endif
 #else
     rayQueryEXT query;
 #ifdef WF_CLEAR_SHADOW
@@ -1028,8 +1032,12 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
         a.xy=rayQueryGetIntersectionBarycentricsEXT(query,true);
         h.xyz=normalize(f.normal.xyz);
     }
+#ifdef WF_HOT_BIN
+    k=wfHotBin(mid);
+#else
     uint kind=materials[mid].kind;
     k=kind==5u ? (materials[mid].finishData.x==2u ? 2u : 1u) : kind==0u ? 0u : 3u;
+#endif
 #endif
     if(strand) {
         V q=o+dist*d-base;
@@ -2007,6 +2015,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(phase==2u) {
             if(live) {
                 F o=wfLoad(4u*size+i);
+#ifdef WF_EARLY_WEIGHT
+                // Independent float4 load. The compiler may still sink it past traversal.
+                F earlyWeight=wfLoad(weightSlot+i);
+#endif
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
                 if(WF_ROUTE>=6 && WF_ROUTE<=8) {
@@ -2162,7 +2174,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #ifdef WF_LIGHT_LAYERS
                     wfLayerAdd(size,i,uint(wfLoad(weightSlot+i).w),bounce,attenuation*wfLoad(weightSlot+i).xyz);
 #endif
+#ifdef WF_EARLY_WEIGHT
+                    wfAdd(size,i,attenuation*earlyWeight.xyz,bounce,earlyWeight.w);
+#else
                     wfAdd(size,i,attenuation*wfLoad(weightSlot+i).xyz,bounce,wfLoad(weightSlot+i).w);
+#endif
                 }
             }
             return;

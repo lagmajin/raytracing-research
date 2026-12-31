@@ -1729,7 +1729,9 @@ int main(int argc,char** argv) {
             vertices.resize(size_t(hairBase)*9);
         }
         const bool meshPolicy=(compactMesh || traceMesh) && faces.singles;
-        if(meshPolicy || indexVertices) {
+        // Retain per-geometry build flags when isolating the effect of vertex indexing.
+        const bool expandMesh=pathWave && meshPolicy && std::getenv("RT_NONINDEXED");
+        if((meshPolicy && !expandMesh) || indexVertices) {
             faces.indexVertices(meshPolicy);
             indexVertices=faces.indexBytes()!=0;
         }
@@ -2206,6 +2208,16 @@ int main(int argc,char** argv) {
                 mats[i].pad[1]|=clothBase;
         }
         auto matBuf=d.upload(mats);
+        ComPtr<ID3D12Resource> binBuf;
+        if(pathWave && std::getenv("RT_BIN_LAYOUT")) {
+            if(med.enabled || spectral || scene.hasLinks()) throw std::runtime_error("Material bins require free t5");
+            std::vector<uint32_t> bins((mats.size()+3)&~size_t(3));
+            for(size_t i=0;i<mats.size();++i) {
+                const auto& m=mats[i];
+                bins[i]=m.kind==4u ? ((m.pad[0]&127u)==2u ? 2u : 1u) : m.kind==0u ? 0u : 3u;
+            }
+            binBuf=d.upload(bins);
+        }
         auto editUpload=studioService ? matBuf : ComPtr<ID3D12Resource>{};
         StudioDelta delta;
         std::vector<float> originalLights;
@@ -2274,6 +2286,7 @@ int main(int argc,char** argv) {
                 d.list->ResolveQueryData(faceQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,faceTicks.Get(),0);
             }
             promote(matBuf);
+            if(binBuf) promote(binBuf);
             promote(sphereBuf);
             promote(photometryBuf);
             if(!deviceLights && !mode && !temporal && trajectory.empty()) promote(lightBuf);
@@ -3235,6 +3248,7 @@ int main(int argc,char** argv) {
             if(checker) checker->bind(d);
             else if(alphaTexture) alphaTexture->bind(d);
             for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
+            if(binBuf) d.list->SetComputeRootShaderResourceView(8,binBuf->GetGPUVirtualAddress());
             if(med.enabled) d.list->SetComputeRootShaderResourceView(8,gridBuf->GetGPUVirtualAddress());
             d.list->SetComputeRootShaderResourceView(12,photometryBuf->GetGPUVirtualAddress());
             if(spectral) d.list->SetComputeRootShaderResourceView(8,spectralBuf->GetGPUVirtualAddress());

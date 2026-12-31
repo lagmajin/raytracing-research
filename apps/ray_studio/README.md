@@ -173,3 +173,13 @@ resident rendering. CPU, guides and Light Mix retain the original paths.
 CUDA OIDN export uses Production. The legacy --path-study flag remains an
 isolated ablation that can disable material features. See the
 [research inventory](../../docs/studio-inventory.md) for additional switches.
+
+See [GPU memory experiments and calibration](../../docs/studio-memory.md)
+for offline packed, sorted, packed-sorted and the three simplified Studio
+pilot routes. Run python tools/tune_studio.py scene.rt --backend dxr
+(or vulkan) to qualify layouts for offline Balanced on a standard scene.
+
+Offline Custom routes `hot-bin` and `vector-bin` precompute one uint per
+material for Wavefront queue classification. Both retain the original
+material for shading. The second reads a group of four before selecting
+the requested entry. See [measurements](../../docs/studio-memory.md).

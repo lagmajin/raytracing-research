@@ -1,4 +1,8 @@
 #version 460
+#ifdef WF_SHARE_EMITTER
+#extension GL_KHR_shader_subgroup_vote : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#endif
 #ifdef RT_WAVE_FILTER
 #extension GL_NV_shader_subgroup_partitioned : require
 #extension GL_KHR_shader_subgroup_ballot : require

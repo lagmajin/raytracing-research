@@ -1,3 +1,14 @@
+#ifdef WF_HOT_BIN
+ByteAddressBuffer wfClassTable : register(t5);
+uint wfHotBin(uint mid) {
+#ifdef WF_VECTOR_BIN
+    uint4 bins=wfClassTable.Load4((mid>>2u)*16u);
+    return bins[mid&3u];
+#else
+    return wfClassTable.Load(mid*4u);
+#endif
+}
+#endif
 #define WF_DX 1
 #if WF_LANES
 #include "studio_lanes.hlsli"
@@ -22,7 +33,16 @@ float3 wfEmitter(float4 a,float3 outgoing,out float projected) {
     return emitterRadiance(q,outgoing);
 }
 float3 wfLight(uint k,float3 p,float u,float v,out float3 d,out float t,out float projected) {
+#ifdef WF_SHARE_EMITTER
+    uint primitive=0;
+    if(WaveActiveAllEqual(k)) {
+        if(WaveIsFirstLane()) primitive=lights[k];
+        primitive=WaveReadLaneFirst(primitive);
+    } else primitive=lights[k];
+    Quad q=quads[primitive];
+#else
     Quad q=quads[lights[k]];
+#endif
     d=sampleEmitter(q,u,v)-p;
     t=length(d); d/=max(t,1e-8);
     projected=max(0.,dot(emitterAreaVector(q),-d));
@@ -34,8 +54,12 @@ bool wfProxyHit(float3 o,float3 d,float low,float high,out float4 h,out float4 a
     h=float4(x.n,x.t); a=float4(x.uv,asfloat(x.material),asfloat(x.quadIndex));
     bin=0;
     if(x.found) {
+#ifdef WF_HOT_BIN
+    bin=wfHotBin(x.material);
+#else
         Material m=materials[x.material];
         bin=m.kind==4u ? ((m.texturePad.x&127u)==2u ? 2u : 1u) : m.kind==0u ? 0u : 3u;
+#endif
     }
     return x.found;
 }

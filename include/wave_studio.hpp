@@ -146,6 +146,15 @@ inline bool compressedAtlas(unsigned f) {
     return (f&2048u) && std::getenv("RT_STUDIO_NTC");
 }
 inline const char* suffix(unsigned f) {
+    if(const char* layout=std::getenv("RT_BIN_LAYOUT")) {
+        const bool full=(f&~4096u)==(2048u|512u|16u) && compressedAtlas(f) && qualityAtlas() && std::getenv("RT_STUDIO_GLASS");
+        if((f!=2u && !full) || std::getenv("RT_STUDIO_BUDGET") || std::getenv("RT_PATH_STUDY") ||
+           std::getenv("RT_STUDIO_ALBEDO") || std::getenv("RT_STUDIO_JUNKSHOP") || std::getenv("RT_GRID_WAVE"))
+            throw std::runtime_error("Bin layout requires plain global or native quality glass beauty");
+        if(std::string(layout)=="hot") return full ? ".wave.fullhot" : ".wave.hot";
+        if(std::string(layout)=="vector") return full ? ".wave.fullvector" : ".wave.vector";
+        throw std::runtime_error("Invalid RT_BIN_LAYOUT");
+    }
     // Preserve global queue, random sequence and resolve on standard scenes.
     if(f==2u) {
         if(const char* budget=std::getenv("RT_STUDIO_BUDGET")) {
