@@ -2370,8 +2370,14 @@ private:
                 throw std::runtime_error("expected native strand suffix");
             uint32_t count=uint32_t(triangleInfo.size())-split;
             plan.meshes.front().count=split;
+            // ids.z is spare for native strands. Match the pre-sort DXR ordinal.
+            for(uint32_t j=0;j<count;++j) triangleInfo[split+j].ids[2]=split+j;
             if(wave_studio::sortFibers()) wave_studio::splitFibers(triangleInfo.begin()+split,triangleInfo.end(),
                 [](const GpuTriangleInfo& f,int k){return .5*(double(f.a[k])+f.c[k]);});
+            if(wave_studio::compareFibers()) {
+                plan.instances.push_back({split,1,{}});
+                plan.meshes.push_back({split,count});
+            }
             const uint32_t batch=wave_studio::fiberForest()?wave_studio::fiberLeaf:count;
             for(uint32_t j=0;j<count;j+=batch) {
                 plan.instances.push_back({split+j,uint32_t(plan.meshes.size()),{}});
@@ -2541,6 +2547,7 @@ private:
             }
             instance.instanceCustomIndex = source.base;
             instance.mask = sampling_.poseTriangles && i ? uint32_t(i) : 0xff;
+            if(strandPair && i && wave_studio::compareFibers()) instance.mask=i==1?1:2;
             if(strandPair && i && wave_studio::diagnostic("hair")) instance.mask=0;
             instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
             VkAccelerationStructureDeviceAddressInfoKHR address{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
@@ -2946,7 +2953,7 @@ private:
         VkSpecializationInfo spec{fixedBeauty ? (radius ? 9u : 8u) : 4u,entries,sizeof(data),data};
         if(sampling_.specializeScene) stage.pSpecializationInfo=&spec;
         const bool primaryOnly=sampling_.localStudy.route==11 || sampling_.localStudy.route==12 || sampling_.localStudy.route==18;
-        const bool primaryRoute=primaryOnly || sampling_.localStudy.tiledRays() || sampling_.localStudy.route==32 || sampling_.localStudy.route==33;
+        const bool primaryRoute=primaryOnly || sampling_.localStudy.tiledRays() || sampling_.localStudy.route==32 || sampling_.localStudy.route==33 || sampling_.localStudy.route==36;
         const VkSpecializationMapEntry primaryEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{primaryRoute?88u:85u,16,4}};
         uint32_t primaryValues[]={data[0],data[1],data[2],data[3],primaryRoute?sampling_.localStudy.route:1u};
         VkSpecializationInfo primaryInfo{5,primaryEntries,sizeof(primaryValues),primaryValues};

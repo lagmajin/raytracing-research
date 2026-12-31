@@ -235,6 +235,10 @@ def check():
         assert app.settings()['profile']=='production'
         assert app.settings()['gpu_memory']=='auto'
         assert app.settings()['fiber_shadow']=='auto'
+        assert app.settings()['fiber_blas']=='auto'
+        app.values['fiber_blas'].set('spatial')
+        assert app.settings()['fiber_blas']=='spatial'
+        app.values['fiber_blas'].set('single')
         app.values['profile'].set('custom')
         app.values['route'].set('cost')
         assert policy.needs_offline(app.settings(),Path('scene.obj'))

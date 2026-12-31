@@ -964,8 +964,9 @@ V wfOpticalResult(U tau,float commonT) {
     for(uint j=0u;j<tau.w;++j) tr*=commonT;
     return V(tr,tr,tr);
 }
-bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out F h,out F a,out uint k) {
+bool wfNativeMasked(uint maskBits,V o,V d,float limit,bool shadow,float commonT,float threshold,out F h,out F a,out uint k) {
     U tau=U(0u,0u,0u,0u);
+    uint nearest=0xffffffffu, tie=0xffffffffu;
     if(threshold>=0.0) threshold*=wfFiberScale(commonT);
     k=0u; h=F(1,1,1,0); a=F(0,0,0,0);
 #ifdef WF_DX
@@ -975,10 +976,10 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
     // Blender Light Path override. Keep ordinary visibility rays opaque.
     RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(world,shadow ? (RAY_FLAG_FORCE_NON_OPAQUE|RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH)
-                                      : RAY_FLAG_FORCE_OPAQUE,255,ray);
+                                      : RAY_FLAG_FORCE_OPAQUE,maskBits,ray);
 #else
     RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
-    query.TraceRayInline(world,shadow ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE,255,ray);
+    query.TraceRayInline(world,shadow ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE,maskBits,ray);
 #endif
     while(query.Proceed()) {
 #ifdef WF_CLEAR_SHADOW
@@ -993,6 +994,11 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
             float depthT=wfFiberRoot(o,d,f.p,f.u,f.v,limit,f.uv0.x,f.n0,f.nU.x);
             if(depthT>0.0) {
                 if(shadow) {
+                    if(WF_ROUTE==36) {
+                        uint fid=query.CandidateInstanceID()+query.CandidatePrimitiveIndex();
+                        a.x+=1.0;
+                        k+=fid;
+                    }
                     if(WF_ROUTE==20 || WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29 || (WF_ROUTE>=31 && WF_ROUTE<=33) || (wfResearch()&16384u)!=0u) {
                         h.w=h.w==0.0 ? depthT : min(h.w,depthT);
                         a.w=max(a.w,depthT);
@@ -1006,7 +1012,20 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
                     }
                     else h.xyz*=clamp(materials[f.material].lo.xyz,V(0,0,0),V(1,1,1))*.909;
                 }
-                else query.CommitProceduralPrimitiveHit(depthT);
+                else {
+                    float bound=limit;
+                    if(query.CommittedStatus()!=COMMITTED_NOTHING) bound=query.CommittedRayT();
+                    // At equal FP32 distance prefer the original strand ordinal.
+                    // Keep traversal's committed t but shade our canonical ID.
+                    if(depthT<=bound) {
+                        uint key=bits(f.uv0.y);
+                        if(depthT<bound || key<tie) {
+                            nearest=query.CandidateInstanceID()+query.CandidatePrimitiveIndex();
+                            tie=key;
+                        }
+                        if(depthT<bound) query.CommitProceduralPrimitiveHit(depthT);
+                    }
+                }
             }
         }
     }
@@ -1017,7 +1036,7 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
     if(shadow) return true;
     bool strand=query.CommittedStatus()==COMMITTED_PROCEDURAL_PRIMITIVE_HIT;
     uint j=query.CommittedPrimitiveIndex(),inst=query.CommittedInstanceID();
-    uint id=strand ? inst+j : faceSlot(inst,j)/2u;
+    uint id=strand ? nearest : faceSlot(inst,j)/2u;
     Quad f=quads[id];
     float dist=query.CommittedRayT();
     V base=f.p,axis=f.v;
@@ -1041,7 +1060,7 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
 #else
     uint flags=gl_RayFlagsOpaqueEXT|(shadow?gl_RayFlagsTerminateOnFirstHitEXT:0u);
 #endif
-    rayQueryInitializeEXT(query,sceneAS,flags,255u,o,1e-6,d,limit);
+    rayQueryInitializeEXT(query,sceneAS,flags,maskBits,o,1e-6,d,limit);
     while(rayQueryProceedEXT(query)) {
 #ifdef WF_CLEAR_SHADOW
         if(rayQueryGetIntersectionTypeEXT(query,false)==gl_RayQueryCandidateIntersectionTriangleEXT) {
@@ -1055,6 +1074,11 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
             float depthT=wfFiberRoot(o,d,f.a.xyz,f.b.xyz-f.a.xyz,f.c.xyz-f.a.xyz,limit,f.normal.x,f.normal.xyz,f.normal.w);
             if(depthT>0.0) {
                 if(shadow) {
+                    if(WF_ROUTE==36) {
+                        uint fid=rayQueryGetIntersectionInstanceCustomIndexEXT(query,false)+RT_PRIMITIVE(query,false);
+                        a.x+=1.0;
+                        k+=fid;
+                    }
                     if(WF_ROUTE==20 || WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29 || (WF_ROUTE>=31 && WF_ROUTE<=33) || (wfResearch()&16384u)!=0u) {
                         h.w=h.w==0.0 ? depthT : min(h.w,depthT);
                         a.w=max(a.w,depthT);
@@ -1068,7 +1092,21 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
                     }
                     else h.xyz*=clamp(materials[f.ids.y].coeff[0].xyz,V(0,0,0),V(1,1,1))*.909;
                 }
-                else rayQueryGenerateIntersectionEXT(query,depthT);
+                else {
+                    float bound=limit;
+                    if(rayQueryGetIntersectionTypeEXT(query,true)!=gl_RayQueryCommittedIntersectionNoneEXT)
+                        bound=rayQueryGetIntersectionTEXT(query,true);
+                    // At equal FP32 distance prefer the original strand ordinal.
+                    // Keep traversal's committed t but shade our canonical ID.
+                    if(depthT<=bound) {
+                        uint key=f.ids.z;
+                        if(depthT<bound || key<tie) {
+                            nearest=rayQueryGetIntersectionInstanceCustomIndexEXT(query,false)+RT_PRIMITIVE(query,false);
+                            tie=key;
+                        }
+                        if(depthT<bound) rayQueryGenerateIntersectionEXT(query,depthT);
+                    }
+                }
             }
         }
     }
@@ -1078,7 +1116,7 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
     }
     if(shadow) return true;
     bool strand=rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionGeneratedEXT;
-    uint id=rayQueryGetIntersectionInstanceCustomIndexEXT(query,true)+RT_PRIMITIVE(query,true);
+    uint id=strand ? nearest : rayQueryGetIntersectionInstanceCustomIndexEXT(query,true)+RT_PRIMITIVE(query,true);
     TriangleData f=triangles[id];
     float dist=rayQueryGetIntersectionTEXT(query,true);
     V base=f.a.xyz,axis=f.c.xyz-base;
@@ -1100,6 +1138,16 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
     }
     h.w=dist; a.z=floats(mid); a.w=floats(id);
     return true;
+}
+
+bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out F h,out F a,out uint k) {
+    return wfNativeMasked(WF_ROUTE==36 ? 1u : 255u,o,d,limit,shadow,commonT,threshold,h,a,k);
+}
+// Diagnostic RGB: sample/bounce/stage, first and second ID (closest) or
+// reference and split counts. Include ID-sum mismatch even at equal counts.
+void wfCompare(uint size,uint i,uint s,uint b,uint stage,float x,float y) {
+    uint ptr=wfHistory(size,i)+5u*size;
+    if(wfLoad(ptr).x==0.0) wfStore(ptr,F(float(1u+s*256u+b*4u+stage),x,y,0));
 }
 bool wfIntersect(V o,V d,out F h,out F a,out uint k) {
     if((wfFlags()&2048u)!=0u) return wfNative(o,d,1e30,false,0.0,-1.0,h,a,k);
@@ -1578,7 +1626,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(live) i=wfIndex(6u*size+i,3u);
     } else if(adaptive && phase==0u && step==0u) {
         if(sampleNo>samples) {
-            if(WF_ROUTE==32 || WF_ROUTE==33) {
+            if(WF_ROUTE==32 || WF_ROUTE==33 || WF_ROUTE==36) {
                 if(live) wfStore(i,wfLoad(wfHistory(size,i)+5u*size));
                 return;
             }
@@ -1668,7 +1716,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         wfStore(wfHistory(size,i)+size,F(0,0,0,0));
     if((WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29 || (WF_ROUTE>=31 && WF_ROUTE<=33)) && phase==1u && bounce==0u && live)
         fiberReset(size,i);
-    if((WF_ROUTE==32 || WF_ROUTE==33) && phase==1u && bounce==0u && sampleNo==0u && live && studioFrame()==0u)
+    if(((WF_ROUTE==32 || WF_ROUTE==33) ? phase==1u : (WF_ROUTE==36 && phase==0u)) && bounce==0u && sampleNo==0u && live && studioFrame()==0u)
         wfStore(wfHistory(size,i)+5u*size,F(0,0,0,0));
     sampleNo+=studioFrame()*samples;
 #ifdef WF_DI_RETRY
@@ -2043,6 +2091,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
             wfCountRay(size,i,bounce==0u ? V(1,0,0) : V(0,1,0));
             live=wfIntersect(o.xyz,d.xyz,hit,attr,bin);
+            if(WF_ROUTE==36) {
+                F h2,a2; uint k2;
+                bool other=wfNativeMasked(2u,o.xyz,d.xyz,1e30,false,0.0,-1.0,h2,a2,k2);
+                if(live!=other || (live && (bits(attr.w)!=bits(a2.w) || hit.w!=h2.w)))
+                    wfCompare(size,i,sampleNo,bounce,0u,live ? float(bits(attr.w)) : -1.0,other ? float(bits(a2.w)) : -1.0);
+            }
 #ifdef WF_SPATIAL_GI
         }
         if(bounce==1u)
@@ -2087,7 +2141,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
-                if(WF_ROUTE>=19 && WF_ROUTE<=35) {
+                if(WF_ROUTE>=19 && WF_ROUTE<=36) {
                     F flux=wfLoad(weightSlot+i);
                     V tr=V(1,1,1);
                     bool reused=false;
@@ -2171,7 +2225,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             }
                         }
                         if(commonT<=0.0 || commonT>=1.0) cutoff=-1.0;
-                        if(wfNative(o.xyz,direction,o.w,true,commonT,cutoff,nearHit,farHit,slot)) return;
+                        bool blocked=wfNative(o.xyz,direction,o.w,true,commonT,cutoff,nearHit,farHit,slot);
+                        if(WF_ROUTE==36) {
+                            F h2,a2; uint k2;
+                            bool other=wfNativeMasked(2u,o.xyz,direction,o.w,true,commonT,cutoff,h2,a2,k2);
+                            if(blocked!=other || (!blocked && (slot!=k2 || farHit.x!=a2.x)))
+                                wfCompare(size,i,sampleNo,bounce,blocked!=other ? 3u : (slot!=k2 && farHit.x==a2.x ? 2u : 1u),farHit.x,a2.x);
+                        }
+                        if(blocked) return;
                         tr=nearHit.xyz;
                         if(sharedHair && bounce==0u && tr.x>0.0 && tr.x<1.0 && tr.x==tr.y && tr.x==tr.z) {
                             float span=farHit.w-nearHit.w;

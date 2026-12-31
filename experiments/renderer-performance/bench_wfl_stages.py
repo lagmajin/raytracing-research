@@ -58,6 +58,9 @@ for api in ('dxr','vulkan'):
         if mode.startswith('forest'):
             a.fiber_blas='contiguous' if 'linear' in mode else 'spatial'
             a.fiber_shadow={'forest':'auto','forest-linear':'auto','forest-linear-optical':'optical','forest-optical':'optical','forest-axis':'axis','forest-axis-stable':'axis-stable'}[mode]
+        if mode.startswith('compare-'):
+            a.fiber_blas={'compare-linear':'contiguous','compare-spatial':'spatial','compare-single':'single'}[mode]
+            a.fiber_shadow='compare-hits'
         cmd,env=command(a,film,True)
         # Keep the reference fixed even after enabling tuned dispatch in Auto.
         for key in ('RT_WFL_DIAGNOSTIC','RT_WFL_LAST','RT_STUDIO_STAGES','RT_STUDIO_TIGHT',
@@ -83,7 +86,7 @@ for api in ('dxr','vulkan'):
         text=path.read_text(errors='replace')
         if proc.returncode:raise RuntimeError(text[-650:])
         assert 'studio_sources=17 ' in text
-        if mode.startswith('forest'):
+        if mode.startswith(('forest','compare-')):
             assert 'fiber_blas=' in text
             assert 'studio_local='+env['RT_STUDIO_LOCAL']+'\n' in text
         elif mode=='selected':assert 'studio_local='+('stable' if api=='dxr' else '128')+'\n' in text
@@ -93,6 +96,22 @@ for api in ('dxr','vulkan'):
         if mode=='links':assert 'studio_variants=0,1,0' in text
         rgb=read_pfm(film)
         assert rgb.shape==(1080,1920,3) and np.isfinite(rgb).all()
+        if mode.startswith('compare-'):
+            code=rgb[:,:,0].astype(np.int32)
+            assert np.array_equal(code,rgb[:,:,0]) and code.min()>=0 and code.max()<=6*12*256  # cumulative sample index over six resident frames
+            valid=code>0
+            counts=np.bincount((code[valid]-1)%4,minlength=4)
+            result=dict(api=api,mode=mode,closest=int(counts[0]),count=int(counts[1]),
+                        id_sum=int(counts[2]),opaque=int(counts[3]))
+            for stage in range(4):
+                mask=valid & ((code-1)%4==stage)
+                if not mask.any():continue
+                v=int(code[mask].min())-1
+                y,x=np.argwhere(code==v+1)[0]
+                result[str(stage)]=[v//256,v%256//4,int(x),int(y),*map(int,rgb[y,x,1:])]
+            prefix.with_suffix('.hits').write_text(json.dumps(result))
+            print(result,flush=True)
+            continue
         if mode in ('bundle-count','cell-count'):
             queries,probes,hits=map(int,rgb.sum(axis=(0,1),dtype=np.float64))
             assert 0<=hits<=queries<=probes<=2*queries and queries>0

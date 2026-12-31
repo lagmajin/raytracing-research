@@ -16,6 +16,10 @@ namespace wave_studio {
 // TLAS custom index plus the local primitive ID addresses its shading data.
 constexpr unsigned fiberLeaf=4096;
 inline bool fiberForest(){return std::getenv("RT_FIBER_FOREST")!=nullptr;}
+inline bool compareFibers(){
+    const char* mode=std::getenv("RT_STUDIO_LOCAL");
+    return mode && std::string(mode)=="compare-hits";
+}
 inline bool sortFibers(){
     const char* mode=std::getenv("RT_FIBER_FOREST");
     return mode && std::string(mode)!="contiguous";
@@ -54,7 +58,7 @@ struct LocalStudy {
         if(!quality || planes!=1) throw std::runtime_error("Fiber profiles require quality glass and indirect history");
         rows=shadowRows;
         // DXR keeps owners in a separate uint UAV. Vulkan appends one uvec4 plane.
-        if(route==32 || route==33) planes=6;
+        if(route==32 || route==33 || route==36) planes=6;
         else if(sharedHair()) planes+=externalOwners ? 3u : 4u;
         if(route==19 || route==20) planes+=route==19 ? 2u : 3u;
     }
@@ -117,6 +121,7 @@ struct LocalStudy {
         else if(name=="cell-count") route=33;
         else if(name=="axis-stable") route=34;
         else if(name=="optical") route=35;
+        else if(name=="compare-hits") route=36;
         else if(name=="32") rows=4;
         else if(name=="128") rows=16;
         else if(name!="64") throw std::runtime_error("Invalid RT_STUDIO_LOCAL");
