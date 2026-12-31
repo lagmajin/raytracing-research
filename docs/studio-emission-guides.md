@@ -501,3 +501,37 @@ a2a05462 still ahead of the reviewed revision.
 | 1 |.00398808|.00398541 / .00395783|.00398164 / .00395378|
 | 2 |.00501216|.00481897 / .00486188|.00481298 / .00485512|
 | 3 |.00536363|.00506681 / .00515694|.00506190 / .00515217|
+
+## Complementary glass sampling
+
+Enable RT_STUDIO_GLASS_MIS with RT_STUDIO_CYCLES_GLASS, keeping the
+transmission and adaptive settings from the depth audit. This enables
+glass NEE. OFF here means the previous filtered four-candidate NEE.
+Based on the [balance heuristic](https://graphics.stanford.edu/courses/cs348b-03/papers/veach-chapter9.pdf).
+No external code imported. Reuse the existing VNDF direction and test
+each analytic lamp. No second VNDF sample, but an O(lamp count) loop
+and potentially several extra visibility queries. With N lamps and
+conditional directional density pL, use r=N*pB/pL, weights 4/(4+r)
+and r/(4+r). The disk inverse density is pi*radius^2 times the old
+geometry factor. Delta points use light sampling alone. Same roughness
+cutoff and disk approximation as before. check_glass_mis.py verifies
+scalar measures, not end-to-end unbiasedness or GPU precision.
+
+Same Junkshop 17 lights, RTX 4070 Ti 621.47, Release, 1080p 12 spp
+depth 5 seed 42 vs undenoised Cycles 4.3 OptiX 256 spp depth 3.
+Three fresh GPU dispatch/workload timings per setting, ON then OFF.
+No startup, AS build, output or AOV cost in timings.
+
+| API | OFF ms | ON ms | HDR RMSE OFF / ON | display MAE OFF / ON |
+|---|---|---|---|---|
+|DXR|98.292,101.357,102.477|178.321,101.695,102.283|.049282 / .049272|7.987 / 7.913|
+|Vulkan|116.261,127.443,116.431|117.785,119.138,121.962|.049219 / .049204|7.987 / 7.913|
+
+Against .00536363 reference indirect Y, DXR rose from .00515694 to
+.00578730 and Vulkan from .00515217 to .00578596. DXR transmission
+region error reversed from -.00032347 to +.00029553. Direct means
+.043495/.043497 remain below .045202. Last timed DXR ON differed
+from the quality run by .00000359 mean absolute linear RGB, peak .04413.
+Medians worsened and energy overshot. Keep disabled on both APIs.
+A single seed does not establish convergence. Issues 138 and sub1 22
+unchanged, sub1 main a2a05462, no upstream revision adopted.

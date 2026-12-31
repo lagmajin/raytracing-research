@@ -3584,6 +3584,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         // BSDF-hit estimator in the Studio accelerator.
                                         float pdfRatio=geom*D*factor*2.0/
                                             (3.14159265*(nv+sqrt(a2+(1.0-a2)*nv*nv)));
+#ifdef WF_GLASS_MIS
+                                        // Four stratified light draws vs one BSDF draw.
+                                        // A zero-radius point has no directional support.
+                                        if(center.w>0.0) pdfRatio*=3.14159265*flux.w*flux.w;
+                                        pdfRatio*=float(lamps);
+#endif
                                         V val=beta*flux.xyz*(float(lamps)*geom*D*G*factor/
                                             (3.14159265*wfNorm*(4.0+pdfRatio)));
                                         float score=signalY(val);
@@ -3640,6 +3646,46 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             float iv=cv+sqrt(cv*cv+a2*max(0.0,1.0-cv*cv));
                             float lo=sqrt(co*co+a2*max(0.0,1.0-co*co))-co;
                             beta*=(iv*co)/(iv*co+cv*lo);
+#ifdef WF_GLASS_MIS
+                            if(lamps>0u && alphaG>.01 && abs(eta-1.0)>1e-4) {
+                                float fr=.5*(rs*rs+rp*rp);
+                                float D=a2/sfSquare(1.0+(a2-1.0)*sfSquare(sfClamp(dot(ns,g))));
+                                float jac=transmit ? ci*ct/max(1e-20,sfSquare(eta*ci-ct)) : .25;
+                                float pdfB=2.0*D*jac*(transmit ? 1.0-fr : fr)/(3.14159265*iv);
+                                for(uint k=0u;k<lamps;++k) {
+                                    uint j=studioBase+1u+4u*k;
+                                    F pos=wfLoad(j),flux=wfLoad(j+3u);
+                                    V delta=pos.xyz-p;
+                                    float dist,invPdf,scale=1.0;
+                                    if(pos.w>0.0) {
+                                        float r2=flux.w*flux.w,d2=dot(delta,delta);
+                                        float z=dot(delta,nextDir);
+                                        if(r2<=0.0 || z<=0.0 || z*z*(d2+r2)<d2*d2) continue;
+                                        dist=d2/z;
+                                        scale=1.0/(3.14159265*r2);
+                                        invPdf=dist/(sqrt(d2)*(d2+r2)*scale);
+                                    } else {
+                                        V u=wfLoad(j+1u).xyz,v=wfLoad(j+2u).xyz;
+                                        V area=cross(u,v);
+                                        float projected=-dot(area,nextDir);
+                                        if(projected<=0.0) continue;
+                                        dist=-dot(area,delta)/projected;
+                                        V q=cross(delta,nextDir);
+                                        if(max(abs(dot(q,u)),abs(dot(q,v)))>.5*projected) continue;
+                                        invPdf=projected/max(1e-16,dist*dist);
+                                    }
+                                    if(dist<=3e-5) continue;
+                                    float ratio=float(lamps)*pdfB*invPdf;
+                                    V amount=beta*flux.xyz*(scale*ratio/((4.0+ratio)*wfNorm));
+                                    V origin=p+side*offsetNormal*1e-5;
+                                    amount*=wfNativeShadow(origin,nextDir,dist-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
+                                    wfAdd(size,i,amount,bounce,1.0);
+#ifdef WF_LIGHT_LAYERS
+                                    wfLayerAdd(size,i,k,bounce,amount);
+#endif
+                                }
+                            }
+#endif
                         }
 #endif
                         else beta*=(transmit ? eta*eta : 1.0)*(2.0*co)/
