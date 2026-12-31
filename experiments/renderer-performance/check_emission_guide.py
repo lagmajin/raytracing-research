@@ -2,7 +2,7 @@
 import numpy as np
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from studio_emission import EmissionGuides
+from studio_emission import EmissionGuides, power_table, packed_area
 
 
 def check_packing(local=False):
@@ -28,8 +28,8 @@ def check_packing(local=False):
                                            [[1,2,3,1],[5,6,7,1]])
 
 
-def check_contribution():
-    g = EmissionGuides(contribution=True)
+def check_contribution(power=False):
+    g = EmissionGuides(contribution=True, power=power)
     g.points = [(1.,2.,3.,.5,1.), (5.,6.,7.,1.,2.)]
     with TemporaryDirectory() as folder:
         path = Path(folder)/'emission.wfl'
@@ -44,10 +44,31 @@ def check_contribution():
             np.testing.assert_array_equal(packed[0], rows[0])
             np.testing.assert_array_equal(np.delete(packed,[7,11],axis=1),
                                           np.delete(rows,[7,11],axis=1))
-            assert tuple(packed[1,[7,11]]) == (-1703,min((count-2)//3,2))
+            assert tuple(packed[1,[7,11]]) == (-1704 if power else -1703,min((count-2)//3,2))
             if count >= 8:
                 fields = packed[2:8,[7,11]].reshape(2,6)
+                if power:
+                    words = fields[:,5].astype('f').view(np.uint32)
+                    np.testing.assert_array_equal(words & 4095, power_table([1.,2.]))
+                    fields[:,5] = (words & np.uint32(0xfffff000)).view('f')
                 np.testing.assert_allclose(fields[:,4:],[[2,1],[2,2]])
+
+
+def check_power_table():
+    rng = np.random.default_rng(42)
+    for n in range(1, 9):
+        for w in [np.ones(n), np.eye(n)[0], *rng.lognormal(0, 3, (50, n))]:
+            reconstructed = np.zeros(n)
+            for i, entry in enumerate(power_table(w)):
+                area = np.float32(10**rng.uniform(-12, 12))
+                bits = int(np.float32(str(packed_area(area, entry))).view(np.uint32))
+                assert bits & 4095 == entry
+                decoded = np.uint32(bits & 0xfffff000).view('f')
+                assert 0 <= (area-decoded)/area < 2**-11
+                p = (bits & 511)/511
+                reconstructed[i] += p/n
+                reconstructed[(bits >> 9) & 7] += (1-p)/n
+            assert np.max(abs(reconstructed-w/w.sum())) <= .5/511
 
 
 def trial(facing, width, n=1_000_000, local=False, visibility=None):
@@ -109,6 +130,8 @@ if __name__ == '__main__':
     check_packing()
     check_packing(local=True)
     check_contribution()
+    check_contribution(power=True)
+    check_power_table()
     for visibility in (.5,.2,.05,1.):
         trial(.8,.1,visibility=visibility)
     for view in (1., .5, .11):

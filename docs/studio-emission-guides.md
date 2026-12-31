@@ -166,3 +166,35 @@ Vulkan reverse-order follow-up (on/off/off/on/off/on/on/off) gave off
 Combined seven-run medians 107.623 vs 107.885 ms. First apparent gain
 did not replicate. Final timed outputs matched quality captures byte for
 byte. Neither backend enabled by default. One seed, no convergence claim.
+
+## Precomputed power selection
+
+Export --studio --studio-power-guides (marker -1704). Build an alias
+table from area times centroid luminance. A single uniform draw supplies
+both column and cutoff test. Replay that selection for feedback. Visibility
+history and Lambertian response still control the conditional mixture.
+No per-pixel scan. The low 12 bits of the proxy area store a 9-bit cutoff
+and 3-bit alternate, with no change to geometry, true light data or PDF
+evaluation. For positive normal FP32 areas the removed fraction is below
+2^-11. The cutoff rounding alone contributes at most 0.5/511 absolute
+probability error per group under continuous uniform sampling. This does
+not bound final picture error or finite PRNG effects. CPU test covers
+1..8 groups, extreme weights, packing and conditional integration.
+
+Same Junkshop settings. Repacked the existing five groups from their
+exported mean radiances and areas, keeping native.rt contents and 17
+lights unchanged. Largest power share 34.25%, below the pair inclusion
+ceiling of 40%. This scene does not establish a benefit for dominant
+emitters above that ceiling. Timings in ms, off/on/on/off/on/off/off/on.
+
+|API / mode|GPU times|median|linear beauty RMSE|display MAE|indirect RMSE|bright decile indirect RMSE|
+|---|---|---:|---:|---:|---:|---:|
+|DXR off|87.038,88.246,91.451,90.163|89.205|.0565764|8.47148|.0579374|.1651956|
+|DXR power|90.883,91.593,144.856,88.525|91.238|.0565766|8.47138|.0579224|.1652056|
+|Vulkan off|129.021,107.862,105.002,106.522|107.192|.0565211|8.47198|.0566379|.1644856|
+|Vulkan power|107.031,110.503,106.573,107.033|107.032|.0565215|8.47188|.0566226|.1644961|
+
+Final timed images matched the quality captures exactly. No reliable win:
+small indirect improvements do not extend to bright pixels, and Vulkan
+timing differences are smaller than run variability. Keep opt-in on both.
+No new sub1 or issue changes relative to the preceding experiment.

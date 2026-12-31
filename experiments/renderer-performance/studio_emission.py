@@ -2,10 +2,34 @@
 import numpy as np
 
 
+def power_table(weights):
+    """Pack a 9-bit cutoff and 3-bit alternate per uniform column."""
+    n = len(weights)
+    w = np.asarray(weights, dtype=float)
+    if not 1 <= n <= 8 or not np.all(np.isfinite(w)) or np.any(w < 0) or w.sum() <= 0:
+        raise ValueError("invalid emission powers")
+    scaled = w*n/w.sum()
+    small = list(np.flatnonzero(scaled < 1))
+    large = list(np.flatnonzero(scaled >= 1))
+    table = [i*512+511 for i in range(n)]
+    while small and large:
+        i, j = small.pop(), large.pop()
+        table[i] = int(j)*512+round(float(scaled[i])*511)
+        scaled[j] -= 1-scaled[i]
+        (small if scaled[j] < 1 else large).append(j)
+    return table
+
+
+def packed_area(area, entry):
+    value = int(np.float32(area).view(np.uint32))
+    return float(np.uint32((value & 0xfffff000) | entry).view(np.float32))
+
+
 class EmissionGuides:
-    def __init__(self, local=False, contribution=False):
+    def __init__(self, local=False, contribution=False, power=False):
         self.local = local
-        self.contribution = contribution
+        self.contribution = contribution or power
+        self.power = power
         self.maps = {}
         self.points = []
 
@@ -45,6 +69,9 @@ class EmissionGuides:
             cut = min(len(pts)-1, 1+prefix.searchsorted(prefix[-1]*.5))
             groups.extend((pts[:cut],pts[cut:]))
         marker = '-1703' if self.contribution else '-1702' if self.local else '-1701'
+        if self.power:
+            marker = '-1704'
+            table = power_table([g[:,3].sum() for g in groups])
         rows[1][7],rows[1][11] = marker,str(len(groups))
         for j,pts in enumerate(groups):
             center = np.average(pts[:,:3], weights=pts[:,3], axis=0)
@@ -54,6 +81,8 @@ class EmissionGuides:
             if self.contribution:
                 # Studio emission is stored at one quarter radiance in the atlas.
                 values.extend([4*pts[:,3].sum()/pts[:,4].sum(), pts[:,4].sum()])
+                if self.power:
+                    values[-1] = packed_area(values[-1], table[j])
             for k,v in enumerate(values):
                 rows[2+j*stride+k//2][7+4*(k%2)] = str(float(v))
         path.write_text(lines[0]+'\n'+''.join(' '.join(row)+'\n' for row in rows))

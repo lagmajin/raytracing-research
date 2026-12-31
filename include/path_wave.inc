@@ -818,14 +818,22 @@ float wfGroupPower(uint base,uint id,uint word) {
 uint wfContributionSlot(uint base,uint count,uint key,uint historySlot,out uint shift) {
     shift=0u;
 #ifndef WF_ALBEDO_GUIDE
-    if(count>=5u && (studioWord()&1048576u)!=0u && wfLoad(base+6u).w==-1703.0) {
+    if(count>=5u && (studioWord()&1048576u)!=0u) {
+        float mode=wfLoad(base+6u).w;
+        if(mode!=-1703.0 && mode!=-1704.0) return 0u;
         float groups=wfLoad(base+7u).w;
         if(groups>=1.0 && groups<=float(min(8u,(count-2u)/3u))) {
-            uint groupId=min(uint(groups)-1u,uint(wfRand(key)*groups));
+            float u=wfRand(key)*groups;
+            uint groupId=min(uint(groups)-1u,uint(u));
+            if(mode==-1704.0) {
+                uint entry=bits(wfLoad(base+19u+12u*groupId).w);
+                uint alt=(entry>>9u)&7u;
+                if((u-float(groupId))*511.0>=float(entry&511u) && alt<uint(groups)) groupId=alt;
+            }
 #ifdef WF_EMISSION_PAIR
             // Reserve draw two for the conditional cone/cosine mixture.
             // Replay draws three and four before updating this pixel's history.
-            if(groups>1.0) {
+            if(groups>1.0 && mode==-1703.0) {
                 wfRand(key);
                 uint alt=(groupId+1u+min(uint(groups)-2u,uint(wfRand(key)*(groups-1.0))))%uint(groups);
 #ifdef WF_EMISSION_NO_HISTORY
@@ -872,7 +880,7 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
                      inout V dir,inout V throughput,inout float pdf) {
     if(count<4u) return;
     float mode=wfLoad(base+6u).w;
-    bool contribution=mode==-1703.0;
+    bool contribution=mode==-1703.0 || mode==-1704.0;
     if(mode!=-1701.0 && mode!=-1702.0 && !contribution) return;
     float groups=wfLoad(base+7u).w;
     if(groups<1.0 || groups>float((count-2u)/2u)) return;
@@ -902,7 +910,9 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
     if(contribution) {
         // Estimated Lambertian return. The area proxy only sets the mixture
         // probability; actual visibility and throughput come from tracing.
-        float mass=min(sin2,wfLoad(j+9u).w/(3.14159265*d2));
+        float area=wfLoad(j+9u).w;
+        if(mode==-1704.0) area=floats(bits(area)&0xfffff000u);
+        float mass=min(sin2,area/(3.14159265*d2));
         float score=signalY(albedo)*facing*wfLoad(j+8u).w*mass;
         if(score<1e-5) return;
 #ifdef WF_EMISSION_NO_HISTORY
