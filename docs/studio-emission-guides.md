@@ -85,3 +85,50 @@ during part of this timing run. Treat small differences as inconclusive.
 |---|---|---|---|
 |DXR|95.848, 92.484, 93.196|97.556, 95.919, 98.828|92.316, 94.516, 93.282|
 |Vulkan|112.669, 111.989, 110.408|113.669, 115.428, 113.810|122.483, 114.148, 109.622|
+
+## Contribution-weighted diffuse proposals
+
+Export with --studio --studio-contribution-guides. The -1703 record adds
+area-weighted emission luminance and triangle area to the sphere proxy.
+17 lamps leave room for five groups (seven with the old local layout).
+Select one group uniformly. On the first diffuse continuation estimate
+s = Y(albedo) max(0,N.L) Y(emission) min(sin²(cone),area/(pi distance²)).
+For eligible cones multiply by visibility and use 0.125 s/(s+0.005) as
+the mixture probability. Evaluate the conditional mixture PDF and trace the
+actual ray. This Lambertian proxy does not model glossy lobes or prove visibility.
+
+For each pixel recover the selected group at the next hit from the same seed.
+A nearer blocker lowers confidence, an emissive hit inside the projected
+depth interval raises it. Two bits per group in the spare history component
+encode unknown, blocked, repeatedly blocked and visible (0.5/0.2/0.05/1).
+No cross-frame persistence or extra buffer. Albedo guide variants opt out.
+A proxy can contain unrelated geometry. Only proposal probabilities change.
+Related ideas from [product guiding](https://doi.org/10.1111/cgf.14051)
+and [visibility caching](https://iliyan.com/publications/VisibilityCaching/VisibilityCaching_EG2013.pdf)
+informed the experiment. No LTC fit or cached shadow substitution.
+
+Junkshop 17 lights, native hair, 1920x1080, Release RTX 4070 Ti 621.47,
+tools/render.py --spp 12 --depth 4 --fiber-blas oriented64 --fiber-shadow auto.
+Same seed, Cycles OptiX 256 spp reference as above. Three rotated runs,
+GPU dispatch/workload ms excluding startup, display and saving. Last timed
+PFMs matched the corresponding comparison captures byte for byte.
+
+|API / mode|GPU ms in run order|median|linear beauty RMSE|display MAE /255|mean indirect Y|
+|---|---|---:|---:|---:|---:|
+|DXR off|89.288,160.906,86.941|89.288|.0565764|8.47148|.0049230|
+|DXR local|91.132,147.382,87.186|91.132|.0565776|8.47122|.0049228|
+|DXR contribution|89.311,90.339,90.644|90.339|.0565850|8.47140|.0049240|
+|Vulkan off|105.776,106.811,107.326|106.811|.0565211|8.47198|.0049181|
+|Vulkan local|105.593,107.438,110.530|107.438|.0565229|8.47171|.0049179|
+|Vulkan contribution|106.730,106.681,105.235|106.681|.0565299|8.47190|.0049191|
+
+Cycles indirect Y .00536363. Indirect-emission pixels increased by 32 on
+each API versus off. Indirect RGB RMSE over the brightest Cycles indirect
+decile rose from .165196 to .165204 and .164486 to .164494 respectively.
+Compiling WF_EMISSION_NO_HISTORY with identical groups changed 117491 /
+117392 pixels versus contribution, mean absolute RGB difference about
+2.03e-7 each. This checks feedback activity, not a variance reduction.
+CPU check_emission_guide.py passed. Single seed and DXR timing spikes
+preclude a reliable speed or convergence claim. Keep both opt-in.
+Sub1 a2a05462 and latest issues #22 there and #138 here reviewed for
+scope. No geometry or pixel-distribution model imported in this test.

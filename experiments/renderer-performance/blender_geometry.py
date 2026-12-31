@@ -21,6 +21,8 @@ guiding.add_argument('--studio-emission-guides',dest='studio_emission_guides',
                      action='store_const',const='fixed',help='Guide diffuse continuations toward textured emitters')
 guiding.add_argument('--studio-local-emission-guides',dest='studio_emission_guides',
                      action='store_const',const='local',help='Weight emission proposals by projected cone size')
+guiding.add_argument('--studio-contribution-guides',dest='studio_emission_guides',
+                     action='store_const',const='contribution',help='Guide by emitted radiance, visibility history and diffuse response')
 parser.add_argument('--studio-hair',action='store_true',help='include evaluated hair in --studio')
 parser.add_argument('--studio-glass-normal',action='store_true',help='pack tangent normal XY with roughness for RT_STUDIO_NORMAL')
 parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
@@ -51,7 +53,8 @@ if args.studio_emission_guides:
     if not args.studio:
         parser.error('emission guiding requires --studio')
     from studio_emission import EmissionGuides
-    emission_guides=EmissionGuides(local=args.studio_emission_guides=='local')
+    emission_guides=EmissionGuides(local=args.studio_emission_guides=='local',
+                                   contribution=args.studio_emission_guides=='contribution')
 if args.studio_detail and not args.studio:
     parser.error('--studio-detail requires --studio')
 if args.studio_hair and not args.studio:

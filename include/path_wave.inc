@@ -805,17 +805,62 @@ V wfCosine(V n,float a,float b) {
     float phi=6.28318530718*b;
     return sqrt(a)*(cos(phi)*u+sin(phi)*cross(n,u))+sqrt(1.0-a)*n;
 }
+// Recover the same proposal at the next surface without storing ray IDs.
+// History is per pixel, per cluster and valid only within this camera batch.
+uint wfContributionSlot(uint base,uint count,uint key,out uint shift) {
+    shift=0u;
+#ifndef WF_ALBEDO_GUIDE
+    if(count>=5u && (studioWord()&1048576u)!=0u && wfLoad(base+6u).w==-1703.0) {
+        float groups=wfLoad(base+7u).w;
+        if(groups>=1.0 && groups<=float(min(8u,(count-2u)/3u))) {
+            uint groupId=min(uint(groups)-1u,uint(wfRand(key)*groups));
+            shift=2u*groupId;
+            return base+10u+12u*groupId;
+        }
+    }
+#endif
+    return 0u;
+}
+void wfEmissionFeedback(uint base,uint size,uint i,uint sampleNo,V dir,float distanceHit,V glow) {
+    uint shift;
+    uint j=wfContributionSlot(base,uint(wfLoad(base).x),
+        wfSeed(i)^sampleNo*0xa8f13c91u^0xc32a74e1u,shift);
+    if(j==0u) return;
+    V delta=V(wfLoad(j).w,wfLoad(j+1u).w,wfLoad(j+4u).w)-wfLoad(wfRaySlot(size,i,0u)).xyz;
+    float along=dot(delta,dir), r=1.5*wfLoad(j+5u).w;
+    if(along<=r || dot(delta,delta)-along*along>r*r) return;
+    // A nearer surface is evidence of obstruction. An emissive hit within
+    // the proxy is evidence of visibility. Ambiguous misses do not vote.
+    bool blocked=distanceHit<along-r;
+    bool success=abs(distanceHit-along)<=r && max(glow.x,max(glow.y,glow.z))>0.0;
+    if(!blocked && !success) return;
+    uint address=wfHistory(size,i);
+    F history=wfLoad(address);
+    uint word=uint(history.w);
+    uint state=(word>>shift)&3u;
+    state=success ? 3u : min(2u,state==3u ? 1u : state+1u);
+    history.w=float((word&~(3u<<shift))|(state<<shift));
+    wfStore(address,history);
+}
 // Conditional mixture: choose a textured-emission cluster first, then
 // evaluate both densities for that cluster. The sample still traverses
 // the scene normally. No extra unoccluded radiance is added.
-void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,
+void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint historySlot,V albedo,
                      inout V dir,inout V throughput,inout float pdf) {
     if(count<4u) return;
     float mode=wfLoad(base+6u).w;
-    if(mode!=-1701.0 && mode!=-1702.0) return;
+    bool contribution=mode==-1703.0;
+    if(mode!=-1701.0 && mode!=-1702.0 && !contribution) return;
     float groups=wfLoad(base+7u).w;
     if(groups<1.0 || groups>float((count-2u)/2u)) return;
-    uint j=base+10u+8u*min(uint(groups)-1u,uint(wfRand(key)*groups));
+    uint shift=0u;
+    uint j;
+    if(contribution) {
+        if(historySlot==0u) return;
+        j=wfContributionSlot(base,count,key,shift);
+        if(j==0u) return;
+        wfRand(key);
+    } else j=base+10u+8u*min(uint(groups)-1u,uint(wfRand(key)*groups));
     V delta=V(wfLoad(j).w,wfLoad(j+1u).w,wfLoad(j+4u).w)-p;
     float r=wfLoad(j+5u).w, d2=dot(delta,delta);
     if(r<=0.0 || d2<=r*r) return;
@@ -831,6 +876,21 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,
     // Cosine mass of a cone wholly above the tangent plane. For a
     // clipped cone use this only as a heuristic, never as its density.
     float q=localGuide ? min(.0625, .5*facing*sin2) : .125*facing;
+    if(contribution) {
+        // Estimated Lambertian return. The area proxy only sets the mixture
+        // probability; actual visibility and throughput come from tracing.
+        float mass=min(sin2,wfLoad(j+9u).w/(3.14159265*d2));
+        float score=signalY(albedo)*facing*wfLoad(j+8u).w*mass;
+        if(score<1e-5) return;
+#ifdef WF_EMISSION_NO_HISTORY
+        uint state=0u;
+#else
+        uint state=(uint(wfLoad(historySlot).w)>>shift)&3u;
+#endif
+        float visibility=state==0u ? .5 : state==1u ? .2 : state==2u ? .05 : 1.0;
+        score*=visibility;
+        q=.125*score/(score+.005);
+    }
     if(wfRand(key)<q) {
         float t=a*width;
         dir=wfCosine(axis,t*(2.0-t),b);
@@ -2747,6 +2807,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             matVisits=float2(1,WaveGetLaneIndex()==wfLeader(WaveMatch(bits(attr.z))) ? 1 : 0);
 #endif
             V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal,transmission);
+#ifndef WF_EMISSION_NO_HISTORY
+            if(studio && bounce==1u && wfResearch()==0u)
+                wfEmissionFeedback(studioBase,size,i,sampleNo,d.xyz,hit.w,glow);
+#endif
 #ifdef WF_LIGHT_LAYERS
             // First camera hit. Misses retain the clear value from wfUpdate.
             if(bounce==0u && sampleNo==0u) {
@@ -2942,7 +3006,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     if(studio && !last && finish==0u && wfResearch()==0u)
                         wfEmissionGuide(studioBase,uint(wfLoad(studioBase).x),
                             wfSeed(i)^sampleNo*0xa8f13c91u^bounce*0x53dd792bu^0xc32a74e1u,
-                            p,n,a,b,nextDir,beta,pdf);
+                            p,n,a,b,bounce==0u ? wfHistory(size,i) : 0u,tint,nextDir,beta,pdf);
                     if(bounce==0u && !last && finish==0u && skin==0.0 && (wfResearch()&229376u)!=0u &&
                        ((wfResearch()&4194304u)==0u || (metal<=0.0 && abs(hit.w-wfLoad(studioBase).z)*wfLoad(studioBase).y<.002*hit.w))) {
                         uint j=wfHistory(size,i);

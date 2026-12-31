@@ -28,13 +28,38 @@ def check_packing(local=False):
                                            [[1,2,3,1],[5,6,7,1]])
 
 
-def trial(facing, width, n=1_000_000, local=False):
+def check_contribution():
+    g = EmissionGuides(contribution=True)
+    g.points = [(1.,2.,3.,.5,1.), (5.,6.,7.,1.,2.)]
+    with TemporaryDirectory() as folder:
+        path = Path(folder)/'emission.wfl'
+        for count in (4,5,8,255):
+            rows = np.arange(count*16).reshape(count,16)
+            path.write_text(f'{count} 0 1\n'+''.join(' '.join(map(str,row))+'\n' for row in rows))
+            g.pack(path)
+            packed = np.loadtxt(path,skiprows=1)
+            if count < 5:
+                np.testing.assert_array_equal(packed,rows)
+                continue
+            np.testing.assert_array_equal(packed[0], rows[0])
+            np.testing.assert_array_equal(np.delete(packed,[7,11],axis=1),
+                                          np.delete(rows,[7,11],axis=1))
+            assert tuple(packed[1,[7,11]]) == (-1703,min((count-2)//3,2))
+            if count >= 8:
+                fields = packed[2:8,[7,11]].reshape(2,6)
+                np.testing.assert_allclose(fields[:,4:],[[2,1],[2,2]])
+
+
+def trial(facing, width, n=1_000_000, local=False, visibility=None):
     rng = np.random.default_rng(42)
     a, b, pick = rng.random((3, n))
     q = facing / 8
     if local:
         sin2 = width*(2-width)
         q = min(.0625, .5*facing*sin2) if sin2 >= 2.25/1024 else 0
+    if visibility is not None:
+        score = .5*facing*2*min(width*(2-width),.01)*visibility
+        q = .125*score/(score+.005)
     guided = pick < q
     z = np.where(guided, 1-a*width, np.sqrt(1-a))
     shared = facing*z + np.sqrt((1-facing*facing)*(1-z*z))*np.cos(2*np.pi*b)
@@ -60,6 +85,9 @@ def trial(facing, width, n=1_000_000, local=False):
 if __name__ == '__main__':
     check_packing()
     check_packing(local=True)
+    check_contribution()
+    for visibility in (.5,.2,.05,1.):
+        trial(.8,.1,visibility=visibility)
     for view in (1., .5, .11):
         for cap in (.001, .1, .6):
             trial(view, cap)

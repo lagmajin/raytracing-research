@@ -3,8 +3,9 @@ import numpy as np
 
 
 class EmissionGuides:
-    def __init__(self, local=False):
+    def __init__(self, local=False, contribution=False):
         self.local = local
+        self.contribution = contribution
         self.maps = {}
         self.points = []
 
@@ -26,7 +27,8 @@ class EmissionGuides:
         # Two subsequent sources supply four unused axis.w lanes per sphere.
         lines = path.read_text().splitlines()
         count = int(lines[0].split()[0])
-        limit = min(16, (count-2)//2)
+        stride = 3 if self.contribution else 2
+        limit = min(8 if self.contribution else 16, (count-2)//stride)
         if not self.points or limit < 1:
             return
         rows = [row.split() for row in lines[1:]]
@@ -42,12 +44,17 @@ class EmissionGuides:
             prefix = np.cumsum(pts[:,3])
             cut = min(len(pts)-1, 1+prefix.searchsorted(prefix[-1]*.5))
             groups.extend((pts[:cut],pts[cut:]))
-        rows[1][7],rows[1][11] = '-1702' if self.local else '-1701',str(len(groups))
+        marker = '-1703' if self.contribution else '-1702' if self.local else '-1701'
+        rows[1][7],rows[1][11] = marker,str(len(groups))
         for j,pts in enumerate(groups):
             center = np.average(pts[:,:3], weights=pts[:,3], axis=0)
             radius = np.sqrt(np.average(((pts[:,:3]-center)**2).sum(1)+pts[:,4]/np.pi,
                                         weights=pts[:,3]))
-            for k,v in enumerate((*center,radius)):
-                rows[2+j*2+k//2][7+4*(k%2)] = str(float(v))
+            values = [*center,radius]
+            if self.contribution:
+                # Studio emission is stored at one quarter radiance in the atlas.
+                values.extend([4*pts[:,3].sum()/pts[:,4].sum(), pts[:,4].sum()])
+            for k,v in enumerate(values):
+                rows[2+j*stride+k//2][7+4*(k%2)] = str(float(v))
         path.write_text(lines[0]+'\n'+''.join(' '.join(row)+'\n' for row in rows))
         print('emission proposals',len(groups),'from',len(self.points),'triangle centroids')
