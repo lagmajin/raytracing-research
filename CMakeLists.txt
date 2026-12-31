@@ -1,5 +1,18 @@
 cmake_minimum_required(VERSION 3.20)
 project(raytracing_research LANGUAGES CXX)
+
+set(RT_RECEIVER_GUIDE "0" CACHE STRING "Studio proposals: 0 off, 1 position, 2 shared history, 3 also glossy")
+if(NOT RT_RECEIVER_GUIDE MATCHES "^[0-3]$")
+  message(FATAL_ERROR "RT_RECEIVER_GUIDE must be 0, 1, 2 or 3")
+endif()
+option(RT_TERMINAL_EMISSION "Reserve final Studio vertex for emitter hits (increase depth by one)" OFF)
+set(studio_guide_args "")
+if(RT_RECEIVER_GUIDE)
+  list(APPEND studio_guide_args -DWF_RECEIVER_GUIDE=${RT_RECEIVER_GUIDE})
+endif()
+if(RT_TERMINAL_EMISSION)
+  list(APPEND studio_guide_args -DWF_TERMINAL_EMISSION=1)
+endif()
 find_package(Threads REQUIRED)
 include(cmake/MaterialInterop.cmake)
 option(RT_BVH_DENSE_NODES "Use 240-byte CPU BVH8 nodes instead of 256-byte nodes" OFF)
@@ -546,12 +559,15 @@ if(RT_ENABLE_NRI_PROBE)
       string(APPEND wave_spv ".roulette")
       set(research_args -DWF_ROULETTE=1)
     endif()
+    if(wave_variant MATCHES "^(qualityglass(32)?|lightlayers)$")
+      list(APPEND research_args ${studio_guide_args})
+    endif()
     list(APPEND wave_outputs "${wave_spv}")
     add_custom_command(OUTPUT "${wave_spv}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
       COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp -DRT_PATH_WAVE=1 ${research_args}
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${wave_spv}"
-      DEPENDS include/live_history.inc shaders/nri_hybrid_direct_shadow.comp shaders/path_wave.glsl include/path_wave.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc
+      DEPENDS include/live_history.inc shaders/nri_hybrid_direct_shadow.comp shaders/path_wave.glsl include/path_wave.inc include/path_receiver.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc
         include/surface_optics.inc include/frame_moments.inc include/adaptive_resolve.inc include/active_queue.inc
         include/paired_rr.inc include/lod_error.inc include/shadow_witness.inc VERBATIM)
     endforeach()
@@ -1273,6 +1289,9 @@ if(WIN32)
       foreach(variant hot hot_checker vector vector_checker fullhot fullhot_checker fullvector fullvector_checker segment segment_checker cost cost_checker fullsegment fullsegment_checker fullcost fullcost_checker base checker research research_checker roulette roulette_checker glass glass_checker ntc ntc_checker ntcglass ntcglass_checker quality quality_checker qualityglass qualityglass_checker qualityglasscounts qualityglasscounts_checker lightlayers lightlayers_checker albedoguide albedoguide_checker junkshop junkshop_checker)
         set(wave_dxil "${DXR_SHADER}.wave")
         set(wave_args -D RT_PATH_WAVE=1 -D RT_NO_STATS=1)
+        if(variant MATCHES "^(qualityglass|lightlayers)(_checker)?$")
+          list(APPEND wave_args ${studio_guide_args})
+        endif()
         if(variant MATCHES "^(full)?(segment|cost|hot|vector)(_checker)?$")
           string(REGEX REPLACE "_checker$" "" budget_name "${variant}")
           string(APPEND wave_dxil ".${budget_name}")
@@ -1337,7 +1356,7 @@ if(WIN32)
           list(APPEND path_outputs "${wave_dxil}.${phase}")
           add_custom_command(OUTPUT "${wave_dxil}.${phase}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${wave_args} -D WF_PHASE=${phase} -Fo "${wave_dxil}.${phase}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
+          DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/path_receiver.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
             include/frame_moments.inc include/paired_rr.inc include/lod_error.inc include/shadow_witness.inc include/felt_fit.inc
             shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         endforeach()
@@ -1358,7 +1377,7 @@ if(WIN32)
             COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_PATH_WAVE=1 -D RT_NO_STATS=1
               ${lane_args} -D RT_CHECKER=1 -D WF_LANES=${lanes} -D WF_PHASE=${phase}
               -Fo "${lane_file}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-            DEPENDS shaders/studio_lanes.hlsli shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/shadow_grid.inc
+            DEPENDS shaders/studio_lanes.hlsli shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/path_receiver.inc include/shadow_grid.inc
               include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
               include/frame_moments.inc include/paired_rr.inc include/lod_error.inc include/shadow_witness.inc
               include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc
@@ -1370,6 +1389,9 @@ if(WIN32)
       foreach(layout IN ITEMS plain checker qualityglass qualityglass_checker qualityglasscounts qualityglasscounts_checker)
         set(prefix "${DXR_SHADER}.wave")
         set(args -D RT_PATH_WAVE=1 -D RT_NO_STATS=1)
+        if(layout MATCHES "^qualityglass(_checker)?$")
+          list(APPEND args ${studio_guide_args})
+        endif()
         if(layout MATCHES "^qualityglass")
           string(APPEND prefix ".qualityglass")
           list(APPEND args -D WF_RGB8=1 -D WF_CLEAR_SHADOW=1)
@@ -1419,7 +1441,7 @@ if(WIN32)
           list(APPEND path_outputs "${prefix}.${key}")
           add_custom_command(OUTPUT "${prefix}.${key}"
             COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${opts} -Fo "${prefix}.${key}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-            DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc include/frame_moments.inc include/paired_rr.inc include/active_queue.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+            DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/path_receiver.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc include/frame_moments.inc include/paired_rr.inc include/active_queue.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         endforeach()
       endforeach()
       # Keep the compute path buildable with older DXC releases.
@@ -1435,7 +1457,7 @@ if(WIN32)
           list(APPEND path_outputs "${graph_path}.graph")
           add_custom_command(OUTPUT "${graph_path}.graph"
             COMMAND "${DXC_EXECUTABLE}" -T lib_6_8 -O3 -D RT_PATH_WAVE=1 -D RT_NO_STATS=1 -D WF_GRAPH=1 -D WF_PHASE=2 ${graph_args} -Fo "${graph_path}.graph" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-            DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
+            DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/path_receiver.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
             VERBATIM)
         endforeach()
       endif()

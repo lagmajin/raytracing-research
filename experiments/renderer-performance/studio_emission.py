@@ -26,9 +26,10 @@ def packed_area(area, entry):
 
 
 class EmissionGuides:
-    def __init__(self, local=False, contribution=False, power=False):
+    def __init__(self, local=False, contribution=False, power=False, receiver=False):
         self.local = local
-        self.contribution = contribution or power
+        self.contribution = contribution or power or receiver
+        self.receiver = receiver
         self.power = power
         self.maps = {}
         self.points = []
@@ -69,6 +70,8 @@ class EmissionGuides:
             cut = min(len(pts)-1, 1+prefix.searchsorted(prefix[-1]*.5))
             groups.extend((pts[:cut],pts[cut:]))
         marker = '-1703' if self.contribution else '-1702' if self.local else '-1701'
+        if self.receiver:
+            marker = '-1705'
         if self.power:
             marker = '-1704'
             table = power_table([g[:,3].sum() for g in groups])

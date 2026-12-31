@@ -198,3 +198,81 @@ Final timed images matched the quality captures exactly. No reliable win:
 small indirect improvements do not extend to bright pixels, and Vulkan
 timing differences are smaller than run variability. Keep opt-in on both.
 No new sub1 or issue changes relative to the preceding experiment.
+
+## Receiver-conditioned proposals and the last scattering event
+
+Configure the qualityglass / lightlayers builds with RT_RECEIVER_GUIDE
+0 (default), 1 (position), 2 (also local spatial history), 3 (also
+GGX). Export with --studio --studio-receiver-guides. Marker -1705
+uses the same 5 groups as -1703. GPU tests reused the original export
+with only this marker changed. Use a separate build for each experiment.
+RT_TERMINAL_EMISSION=ON independently reserves the final Studio vertex
+for emitter hits and misses. Request depth 5 to keep four NEE vertices.
+At unchanged depth the switch would remove one NEE event. Neither
+option changes default builds.
+
+The first non-delta camera surface scores all proxies by solid angle,
+emitted radiance and directional response, then streams one selection.
+The conditional cone/cosine or cone/VNDF mixture retains the original
+lobe at probability >= 15/16. Re-evaluate the actual direction, including
+the GGX reflection PDF and masking, before continuing. No guide for
+very smooth specular, transmission, hair or deeper vertices. This is
+emissive texture guiding, not a replacement for the 17-lamp light tree.
+
+One 24-bit record per pixel in spare indirect alpha holds a 20-bit
+world position hash (1/8 scene-unit cells), 3-bit group and visibility.
+The primary shader tries the prior pixel record then a hash-selected
+peer in the aligned eight-pixel block. A ray origin tag transports the
+group ID. Only the second shade writes feedback into its own pixel.
+No cross-frame cache. Hash collisions, nearby surfaces, motion blur and
+proxy overlap can change selection, never bypass actual visibility.
+No separate GPU allocation. Single-pixel history and peer sharing are
+measured together. No full-screen hash lookup or glossy caustic claim.
+
+Related concepts: [spatial directional guiding](https://studios.disneyresearch.com/2017/06/19/practical-path-guiding-for-efficient-light-transport-simulation/)
+and [product guiding](https://doi.org/10.1111/cgf.14051). Independent
+implementation without imported code, SD trees or LTC fits. Checked
+[Cycles integrator depth](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/scene/integrator.cpp)
+and [path termination](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/integrator/path_state.h).
+A shared numeric depth alone does not establish equivalent light paths.
+
+### Junkshop, same optics and 256 spp reference as above
+
+RTX 4070 Ti, Release, 1920x1080, 12 spp seed 42. Columns DXR / Vulkan.
+One GPU capture per ablation, no startup, OCIO or saving. Times noisy.
+
+|Variant|ms|linear RGB RMSE|bright decile indirect RMSE|
+|---|---|---|---|
+|Original|see repeats|.0565764 / .0565211|.165196 / .164486|
+|Position|96.15 / 110.15|.0565739 / .0565187|.165180 / .164471|
+|+ history|91.21 / 108.56|.0565723 / .0565171|.165179 / .164471|
+|+ glossy|88.95 / 110.30|.0565715 / .0565162|.165179 / .164471|
+|Extra terminal only|98.02 / 116.51|.0561619 / .0561062|.163997 / .163281|
+|All + terminal|100.97 / 116.18|.0561569 / .0561013|.163980 / .163266|
+
+Original repeats 90.080,91.257,149.082 / 111.170,111.817,109.261 ms.
+Combined including capture 100.970,97.648,94.891 / 116.182,115.807,113.809.
+Final timed PFMs byte matched quality captures. Additional ABBA without
+terminal in the guide-enabled shader (off/on/on/off) 96.934,90.492,
+88.822,92.595 / 109.685,109.641,137.529,116.129 ms. No robust speed
+claim. Keep terminal as a quality option on both, guiding experimental.
+
+Direct Y unchanged .044940 vs Cycles .045202. Indirect .004923 /
+.004918 vs .005364. Guiding alone .004922 / .004917. Reserving the
+extra hit without another explicit-light sample .005049 / .005045.
+DXR indirect emission rose from .000492 to .000618, explicit bounced
+unchanged .004432. Combined .005048 / .005044. Display MAE 8.47148 /
+8.47198 to 8.41721 / 8.41763. This is extra work at fixed spp.
+Adding an entire fifth vertex instead gave .005232 DXR, including an
+extra NEE term, not the same transport budget. A 48 requested spp
+adaptive DXR check at original depth gave .004787. No convergence claim.
+
+Run indirect_energy_budget.py passes.exr --layer Completo OFF/dxr ON/dxr
+on transport folders. The brightest reference 1% account for .00011683
+of .00012543 recovered DXR mean Y. Signed contributions to remaining
+error by reference percentile are +.00031845 (bottom 90%), -.00018308
+(90-99), -.00045054 (top 1%). A global boost would worsen the first.
+Reference-selected masks can favor peaks in a noisy reference. Residual
+material, sampling and AOV differences remain unresolved. No global gain.
+CPU mixture checks and both shader builds passed, no full regression suite.
+Sub1 a2a05462 and latest issues #22 there and #138 here unchanged.

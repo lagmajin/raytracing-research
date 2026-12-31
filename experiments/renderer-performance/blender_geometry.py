@@ -21,6 +21,8 @@ guiding.add_argument('--studio-emission-guides',dest='studio_emission_guides',
                      action='store_const',const='fixed',help='Guide diffuse continuations toward textured emitters')
 guiding.add_argument('--studio-local-emission-guides',dest='studio_emission_guides',
                      action='store_const',const='local',help='Weight emission proposals by projected cone size')
+guiding.add_argument('--studio-receiver-guides',dest='studio_emission_guides',
+                     action='store_const',const='receiver',help='Export receiver-aware proposals for WF_RECEIVER_GUIDE builds')
 guiding.add_argument('--studio-power-guides',dest='studio_emission_guides',
                      action='store_const',const='power',help='Select diffuse guide clusters by precomputed emitted power')
 guiding.add_argument('--studio-contribution-guides',dest='studio_emission_guides',
@@ -57,7 +59,8 @@ if args.studio_emission_guides:
     from studio_emission import EmissionGuides
     emission_guides=EmissionGuides(local=args.studio_emission_guides=='local',
                                    contribution=args.studio_emission_guides=='contribution',
-                                   power=args.studio_emission_guides=='power')
+                                   power=args.studio_emission_guides=='power',
+                                   receiver=args.studio_emission_guides=='receiver')
 if args.studio_detail and not args.studio:
     parser.error('--studio-detail requires --studio')
 if args.studio_hair and not args.studio:

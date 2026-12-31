@@ -28,8 +28,8 @@ def check_packing(local=False):
                                            [[1,2,3,1],[5,6,7,1]])
 
 
-def check_contribution(power=False):
-    g = EmissionGuides(contribution=True, power=power)
+def check_contribution(power=False, receiver=False):
+    g = EmissionGuides(contribution=True, power=power, receiver=receiver)
     g.points = [(1.,2.,3.,.5,1.), (5.,6.,7.,1.,2.)]
     with TemporaryDirectory() as folder:
         path = Path(folder)/'emission.wfl'
@@ -44,7 +44,8 @@ def check_contribution(power=False):
             np.testing.assert_array_equal(packed[0], rows[0])
             np.testing.assert_array_equal(np.delete(packed,[7,11],axis=1),
                                           np.delete(rows,[7,11],axis=1))
-            assert tuple(packed[1,[7,11]]) == (-1704 if power else -1703,min((count-2)//3,2))
+            marker = -1705 if receiver else -1704 if power else -1703
+            assert tuple(packed[1,[7,11]]) == (marker,min((count-2)//3,2))
             if count >= 8:
                 fields = packed[2:8,[7,11]].reshape(2,6)
                 if power:
@@ -103,6 +104,32 @@ def trial(facing, width, n=1_000_000, local=False, visibility=None):
         print(facing, width, weight.mean(), 'partial cone')
 
 
+def check_receiver():
+    # The packed alpha must survive floating-point RGB accumulation.
+    for cell in (1, 2, 0x7ffff, 0xfffff):
+        for group in range(8):
+            for vote in (0, 1):
+                word = int(np.float32((cell << 4) | (group << 1) | vote))
+                assert (word >> 4, (word >> 1) & 7, word & 1) == (cell, group, vote)
+    # Normal-incidence GGX VNDF. Integrate the conditional estimator
+    # including rejected below-horizon reflections (zero contribution).
+    u = (np.arange(200000)+.5)/200000
+    for alpha in (.09, .3, .9):
+        a2 = alpha**2
+        nl = 2*(1-u)/(1-u+a2*u)-1
+        def response(z):
+            z = np.maximum(z, 0.)
+            return 2*z/(z+np.sqrt(a2+(1-a2)*z*z))
+        for width in (.02, .4):
+            q = .0625
+            def corrected(z):
+                density = a2/(4*np.pi*(1-(1-a2)*(.5+.5*z))**2)
+                mix = (1-q)*density + (z >= 1-width)*q/(2*np.pi*width)
+                return response(z)*density/mix
+            mean = (1-q)*corrected(nl).mean()+q*corrected(1-width*u).mean()
+            assert abs(mean-response(nl).mean()) < 1e-5
+
+
 def check_pair():
     # Exact discrete oracle for the two-candidate draw. The second group
     # must cover every other slot once, including non-power-of-two counts.
@@ -131,6 +158,8 @@ if __name__ == '__main__':
     check_packing(local=True)
     check_contribution()
     check_contribution(power=True)
+    check_contribution(receiver=True)
+    check_receiver()
     check_power_table()
     for visibility in (.5,.2,.05,1.):
         trial(.8,.1,visibility=visibility)

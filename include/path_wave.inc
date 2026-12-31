@@ -805,6 +805,9 @@ V wfCosine(V n,float a,float b) {
     float phi=6.28318530718*b;
     return sqrt(a)*(cos(phi)*u+sin(phi)*cross(n,u))+sqrt(1.0-a)*n;
 }
+#ifdef WF_RECEIVER_GUIDE
+#include "path_receiver.inc"
+#endif
 // Recover the same proposal at the next surface without storing ray IDs.
 // History is per pixel, per cluster and valid only within this camera batch.
 #ifdef WF_EMISSION_PAIR
@@ -853,6 +856,12 @@ uint wfContributionSlot(uint base,uint count,uint key,uint historySlot,out uint 
     return 0u;
 }
 void wfEmissionFeedback(uint base,uint size,uint i,uint sampleNo,V dir,float distanceHit,V glow) {
+#ifdef WF_RECEIVER_GUIDE
+    if((studioWord()&1048576u)!=0u && wfLoad(base).x>=5.0 && wfLoad(base+6u).w==-1705.0) {
+        wfReceiverVote(base,size,i,dir,distanceHit,glow);
+        return;
+    }
+#endif
     uint shift;
     uint j=wfContributionSlot(base,uint(wfLoad(base).x),
         wfSeed(i)^sampleNo*0xa8f13c91u^0xc32a74e1u,wfHistory(size,i),shift);
@@ -2981,6 +2990,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             }
             live=false;
             wfStore(wfRaySlot(size,i,0u),F(0,0,0,0));
+#ifdef WF_RECEIVER_GUIDE
+            float emitterTag=1.0;
+#endif
             if(kind>=3u) {
                 if(kind==4u) wfAdd(size,i,beta*tint/wfNorm,bounce,0.0);
                 else if(dot(hit.xyz,d.xyz)<0.0) {
@@ -3036,6 +3048,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(finish==4u) beta/=a<.7 ? .7 : .3;
                     }
                     pdf=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough,guide);
+#ifdef WF_RECEIVER_GUIDE
+                    if(studio && bounce==0u && !last && wfResearch()==0u &&
+                       (studioWord()&1048576u)!=0u && wfLoad(studioBase).x>=5.0 &&
+                       wfLoad(studioBase+6u).w==-1705.0) {
+                        wfReceiverGuide(studioBase,size,i,sampleNo,p,n,-d.xyz,tint,finish,rough,
+                            metal,a,b,incoming,nextDir,beta,pdf,emitterTag);
+                    } else
+#endif
                     if(studio && !last && finish==0u && wfResearch()==0u)
                         wfEmissionGuide(studioBase,uint(wfLoad(studioBase).x),
                             wfSeed(i)^sampleNo*0xa8f13c91u^bounce*0x53dd792bu^0xc32a74e1u,
@@ -3100,6 +3120,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         wfStore(j+2u*size,F(nextDir,1));
                     }
                     uint lightCount=studio ? uint(wfLoad(studioBase).x) : wfLights();
+#ifdef WF_TERMINAL_EMISSION
+                    // The final trace is only for emitter hits. Supply one
+                    // extra vertex, retaining the original NEE depth.
+                    if(studio && last) lightCount=0u;
+#endif
                     if(lightCount>0u) {
                         float lightDraw=wfRand(seed);
                         uint k=min(uint(lightDraw*float(lightCount)),lightCount-1u);
@@ -3619,6 +3644,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     }
                     wfSaveRay(size,i,p+offsetNormal*(dot(offsetNormal,nextDir)<0.0 ? -1e-5 : 1e-5),
                         normalize(nextDir),beta,pdf,kind!=0u);
+#ifdef WF_RECEIVER_GUIDE
+                    if(emitterTag>1.0) {
+                        uint originSlot=wfRaySlot(size,i,0u);
+                        wfStore(originSlot,F(wfLoad(originSlot).xyz,emitterTag));
+                    }
+#endif
 #ifdef WF_PATH_RESERVOIR
                     if(bounce==0u && kind==0u && finish==0u && metal<=0.0 && skin<=0.0 &&
                        min(beta.x,min(beta.y,beta.z))>.02) {
