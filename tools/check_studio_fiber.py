@@ -15,6 +15,10 @@ def test():
     assert choose(ref+[sample('leaf4096',180,35)]*2,'vulkan') is None
     assert choose(ref+fast+[sample('selected',400,35),sample('leaf4096',450,35)],'vulkan') is None
     assert choose(fast+[sample('leaf2048',170)]*2,'dxr')==2048
+    bundle = [sample('oriented8',145)]*2
+    assert choose(ref+bundle,'vulkan')=='oriented8'
+    assert choose(fast+bundle,'dxr')=='oriented8'
+    assert choose(fast+bundle+[sample('oriented8',140,error=1e-7)],'dxr') is None
     row = sample('selected',210)
     row['gpu'][2]=480
     assert load_class(row) is None

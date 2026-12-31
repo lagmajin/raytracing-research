@@ -1734,6 +1734,7 @@ int main(int argc,char** argv) {
         }
         std::vector<D3D12_RAYTRACING_AABB> hairBounds;
         std::vector<unsigned> strandSizes;
+        std::vector<wave_studio::FiberFrame> fiberFrames;
         UINT hairBase=UINT(quads.size());
         if(pathFlags&2048u) {
             if(!compactFaces || !spheres.empty() || scene.hasLinks() || faces.pairs)
@@ -1747,13 +1748,18 @@ int main(int argc,char** argv) {
                 std::memcpy(&quads[i].uv0[1],&i,sizeof(i));
             strandSizes=wave_studio::strandBatches(quads.begin()+hairBase,quads.end(),
                 [](const GQuad& f,int k){return double(f.p[k])+.5*f.v[k];});
+            fiberFrames=wave_studio::orientStrands(quads.begin()+hairBase,strandSizes,
+                [](const GQuad& f){return wave_studio::FiberVec{f.v[0],f.v[1],f.v[2]};},
+                [](const GQuad& f,int k){return double(f.p[k])+.5*f.v[k];});
+            size_t frameIndex=0;
             const bool cachedAxis=wave_studio::fastFiber();
             const bool cacheRadius=std::getenv("RT_STUDIO_FIBER")!=nullptr;
             for(size_t i=hairBase;i<quads.size();++i) {
                 auto& q=quads[i];
                 if(cachedAxis) q.nU[0]=wave_studio::fiberAxis(q.v,q.n0);
                 if(cacheRadius) q.uv0[0]=wave_studio::fiberRadius2(q.u);
-                auto b=rt::fiberBounds(q.p,q.u,q.v);
+                if(!fiberFrames.empty() && i-hairBase>=fiberFrames[frameIndex].end) ++frameIndex;
+                auto b=fiberFrames.empty()?rt::fiberBounds(q.p,q.u,q.v):fiberFrames[frameIndex].bounds(q.p,q.u,q.v);
                 hairBounds.push_back({b[0],b[1],b[2],b[3],b[4],b[5]});
             }
             faces.singles=hairBase;
@@ -2539,14 +2545,17 @@ int main(int argc,char** argv) {
                 instances.back().InstanceMask=1;
             }
             UINT j=0;
+            size_t frameIndex=0;
             for(UINT batch:strandSizes) {
                 hg.AABBs.AABBCount=batch;
                 hg.AABBs.AABBs.StartAddress=hb->GetGPUVirtualAddress()+j*sizeof(hairBounds[0]);
                 addInstance(blas(hg),hairBase+j);
+                if(!fiberFrames.empty()) std::memcpy(instances.back().Transform,fiberFrames[frameIndex++].m,sizeof(fiberFrames.front().m));
                 j+=batch;
                 if(wave_studio::compareFibers()) instances.back().InstanceMask=2;
                 if(wave_studio::diagnostic("hair")) instances.back().InstanceMask=0;
             }
+            std::cerr<<"fiber_rotations="<<fiberFrames.size()<<"\n";
             std::cerr<<"fiber_blas="<<strandSizes.size()<<"\n";
             std::cerr<<"studio_aabbs="<<hairBounds.size()<<"\n";
         }

@@ -2354,6 +2354,7 @@ private:
         }
         auto plan = vkpreview::planInstances(vertices, sampling_.instanceTriangles);
         // Two immutable triangle suffixes, one per pose, with a shared static prefix.
+        std::vector<wave_studio::FiberFrame> fiberFrames;
         if(uint32_t n=sampling_.poseTriangles) {
             if(plan.meshes.size()!=1 || triangleInfo.size()>=0x1000000u || 2ull*n>=triangleInfo.size())
                 throw std::runtime_error("Invalid two-pose triangle ranges");
@@ -2372,8 +2373,13 @@ private:
             plan.meshes.front().count=split;
             // ids.z is spare for native strands. Match the pre-sort DXR ordinal.
             for(uint32_t j=0;j<count;++j) triangleInfo[split+j].ids[2]=split+j;
-            const auto strandSizes=wave_studio::strandBatches(triangleInfo.begin()+split,triangleInfo.end(),
+            auto strandSizes=wave_studio::strandBatches(triangleInfo.begin()+split,triangleInfo.end(),
                 [](const GpuTriangleInfo& f,int k){return .5*(double(f.a[k])+f.c[k]);});
+            fiberFrames=wave_studio::orientStrands(triangleInfo.begin()+split,strandSizes,
+                [](const GpuTriangleInfo& f){return wave_studio::FiberVec{f.c[0]-f.a[0],f.c[1]-f.a[1],f.c[2]-f.a[2]};},
+                [](const GpuTriangleInfo& f,int k){return .5*(double(f.a[k])+f.c[k]);});
+            size_t frameIndex=0;
+            std::cerr<<"fiber_rotations="<<fiberFrames.size()<<"\n";
             if(wave_studio::compareFibers()) {
                 plan.instances.push_back({split,1,{}});
                 plan.meshes.push_back({split,count});
@@ -2396,7 +2402,8 @@ private:
                 for(int k=0;k<3;++k) {u[k]=q.b[k]-q.a[k]; v[k]=q.c[k]-q.a[k];}
                 if(cachedAxis) q.normal[3]=wave_studio::fiberAxis(v,q.normal);
                 if(sampling_.preFiber) q.normal[0]=wave_studio::fiberRadius2(u);
-                auto b=rt::fiberBounds(q.a,u,v);
+                if(!fiberFrames.empty() && j>=fiberFrames[frameIndex].end) ++frameIndex;
+                auto b=fiberFrames.empty()?rt::fiberBounds(q.a,u,v):fiberFrames[frameIndex].bounds(q.a,u,v);
                 boxes[j]={b[0],b[1],b[2],b[3],b[4],b[5]};
             }
             std::cerr<<"studio_aabbs="<<count<<"\n";
@@ -2546,6 +2553,8 @@ private:
                 instance.transform.matrix[axis][axis] = 1.0f;
                 instance.transform.matrix[axis][3] = source.offset[axis];
             }
+            if(!fiberFrames.empty() && i)
+                std::memcpy(instance.transform.matrix,fiberFrames.at(i-1).m,sizeof(instance.transform.matrix));
             instance.instanceCustomIndex = source.base;
             instance.mask = sampling_.poseTriangles && i ? uint32_t(i) : 0xff;
             if(strandPair && i && wave_studio::compareFibers()) instance.mask=i==1?1:2;

@@ -143,7 +143,7 @@ def check():
                     except ValueError:
                         continue
                     raise AssertionError('unsupported hair experiment')
-            for layout in ('contiguous','spatial','density'):
+            for layout in ('contiguous','spatial','density','rotate','directions','oriented2','oriented','oriented8'):
                 opts.fiber_blas=layout
                 _,env=render.command(opts,Path('out.pfm'),True)
                 assert env['RT_FIBER_FOREST']==layout

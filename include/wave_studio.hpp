@@ -1,6 +1,7 @@
 #pragma once
 #include "pipeline_store.hpp"
 #include "studio_slice.hpp"
+#include "fiber_frames.hpp"
 #include <cmath>
 #include <iostream>
 #include <algorithm>

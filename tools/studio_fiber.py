@@ -11,6 +11,8 @@ import studio_profiles
 LEAVES = (512,1024,2048,4096,8192,16384,32768)
 
 
+FRAMES = ('rotate','oriented2','oriented','oriented8')
+
 def profile(a):
     path = studio_profiles.history_file(a)
     if not path:
@@ -44,9 +46,9 @@ def choose(rows, api):
     bad = set()
     for row in rows:
         mode = row['mode']
-        if mode!='selected' and not mode.startswith('leaf'):
+        if mode not in FRAMES and mode!='selected' and not mode.startswith('leaf'):
             continue
-        leaf = 0 if mode=='selected' else int(mode[4:])
+        leaf = mode if mode in FRAMES else 0 if mode=='selected' else int(mode[4:])
         if row['max_abs']!=0 or not math.isfinite(row['ms']) or row['ms']<=0:
             bad.add(leaf)
             continue
@@ -56,7 +58,7 @@ def choose(rows, api):
     # Require repeated wins with a margin in at least one stable load
     # class and no material regression in another measured class.
     candidates = []
-    for leaf in (0,)+LEAVES:
+    for leaf in (0,)+LEAVES+FRAMES:
         if leaf in bad or baseline in bad or leaf==baseline:
             continue
         wins = []
@@ -72,7 +74,7 @@ def choose(rows, api):
                 wins.append(ratio)
         if wins:
             candidates.append((max(wins),leaf))
-    return min(candidates)[1] if candidates else None
+    return min(candidates,key=lambda pair: pair[0])[1] if candidates else None
 
 
 def save(a, rows):
@@ -96,7 +98,7 @@ def lookup(a):
         path = profile(a)
         record = json.loads(path.read_text()) if path else {}
         leaf = record.get('leaf')
-        if record.get('version')==1 and type(leaf) is int and leaf in (0,)+LEAVES:
+        if record.get('version')==1 and ((type(leaf) is int and leaf in (0,)+LEAVES) or leaf in FRAMES):
             return leaf
     except (OSError,ValueError,AttributeError):
         pass
