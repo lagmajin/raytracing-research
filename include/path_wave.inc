@@ -2947,6 +2947,15 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 finish=wfRand(lobeSeed)<metal ? 3u : 0u;
                 if(finish==3u) skin=0.0;
                 if(dot(axis,-d.xyz)>.01 && dot(axis,n)>.0) n=axis;
+#ifdef WF_STUDIO_TRANSMISSION
+                // Sample transmission only on the non-metallic branch.
+                // The glass code squares perceptual roughness itself.
+                if(studio && finish==0u && transmission.y>0.0 && wfRand(lobeSeed)<transmission.y) {
+                    kind=2u;
+                    rough=sqrt(rough);
+                    skin=0.0;
+                } else
+#endif
                 if(finish==0u && transmission.x>0.0) {
                     // Split the dielectric base and interface using view Fresnel.
                     // Diffuse attenuation cancels its selection probability.
@@ -3525,6 +3534,81 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         V ns=dot(axis,d.xyz)<-1e-5 ? axis : n;
                         float eta=dot(hit.xyz,d.xyz)<0.0 ? 1.0/ior : ior;
                         float alphaG=rough*rough;
+#ifdef WF_GLASS_NEE
+                        // Studio lamps have no intersectable geometry. Evaluate
+                        // their continuous GGX reflection and transmission here.
+                        uint lamps=studio && !last ? uint(wfLoad(studioBase).x) : 0u;
+                        if(lamps>0u && alphaG>.01 && abs(eta-1.0)>1e-4) {
+                            uint rng=seed^0xad7315b9u;
+                            V chosenValue=V(0,0,0),chosenDir=n;
+                            float chosenDist=0.0,chosenScore=0.0,sumScores=0.0;
+                            uint chosenLight=0u;
+                            for(uint candidate=0u;candidate<4u;++candidate) {
+                                uint light=min(uint((float(candidate)+wfRand(rng))*.25*float(lamps)),lamps-1u);
+                                uint addr=studioBase+1u+4u*light;
+                                F center=wfLoad(addr),flux=wfLoad(addr+3u);
+                                V du=wfLoad(addr+1u).xyz,dv=wfLoad(addr+2u).xyz;
+                                float u=wfRand(rng);
+                                float v=wfRand(rng);
+                                V wi=center.xyz+(u-.5)*du+(v-.5)*dv-p;
+                                float dist=max(1e-6,length(wi));
+                                wi/=dist;
+                                float geom=max(0.0,dot(cross(du,dv),-wi))/(dist*dist);
+                                if(center.w>0.0) {
+                                    float r2=dist*dist+flux.w*flux.w;
+                                    float s2=u*flux.w*flux.w/r2;
+                                    float cs=sqrt(max(1e-12,1.0-s2));
+                                    if(flux.w>0.0) wi=wfCosine(wi,s2,v);
+                                    dist/=cs;
+                                    geom=1.0/(r2*cs);
+                                }
+                                float nv=-dot(ns,d.xyz), nl=dot(ns,wi);
+                                bool refr=nl<0.0;
+                                V halfVec=(refr ? eta : 1.0)*(-d.xyz)+wi;
+                                float norm2=dot(halfVec,halfVec);
+                                if(geom>0.0 && dist>3e-5 && nl*dot(offsetNormal,wi)>0.0 && norm2>1e-12) {
+                                    V h=halfVec*sign(dot(halfVec,ns))/sqrt(norm2);
+                                    float vh=-dot(d.xyz,h),lh=dot(wi,h);
+                                    if(vh>0.0 && lh*nl>0.0) {
+                                        float ct=sqrt(max(0.0,1.0-eta*eta*(1.0-vh*vh)));
+                                        float rs=(eta*vh-ct)/(eta*vh+ct);
+                                        float rp=(vh-eta*ct)/(vh+eta*ct);
+                                        float fr=.5*(rs*rs+rp*rp);
+                                        float a2=alphaG*alphaG;
+                                        float D=a2/sfSquare(1.0+(a2-1.0)*sfSquare(sfClamp(dot(ns,h))));
+                                        float G=2.0*abs(nl)/(abs(nl)*sqrt(a2+(1.0-a2)*nv*nv)+nv*sqrt(a2+(1.0-a2)*nl*nl));
+                                        float factor=refr ? (1.0-fr)*vh*abs(lh)/norm2 : .25*fr;
+                                        // Suppress unresolved caustics when the light
+                                        // proposal undersamples the visible-normal PDF.
+                                        // This is a biased filter: lamps lack a matching
+                                        // BSDF-hit estimator in the Studio accelerator.
+                                        float pdfRatio=geom*D*factor*2.0/
+                                            (3.14159265*(nv+sqrt(a2+(1.0-a2)*nv*nv)));
+                                        V val=beta*flux.xyz*(float(lamps)*geom*D*G*factor/
+                                            (3.14159265*wfNorm*(4.0+pdfRatio)));
+                                        float score=signalY(val);
+                                        sumScores+=score;
+                                        if(score>0.0 && wfRand(rng)*sumScores<score) {
+                                            chosenValue=val;
+                                            chosenDir=wi;
+                                            chosenDist=dist;
+                                            chosenLight=light;
+                                            chosenScore=score;
+                                        }
+                                    }
+                                }
+                            }
+                            if(chosenScore>0.0) {
+                                V org=p+sign(dot(offsetNormal,chosenDir))*offsetNormal*1e-5;
+                                V val=chosenValue*(sumScores/chosenScore);
+                                val*=wfNativeShadow(org,chosenDir,chosenDist-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
+                                wfAdd(size,i,val,bounce,1.0);
+#ifdef WF_LIGHT_LAYERS
+                                wfLayerAdd(size,i,chosenLight,bounce,val);
+#endif
+                            }
+                        }
+#endif
                         V g=ns;
                         if(alphaG>0.0) {
                             V v=-d.xyz;
@@ -3546,6 +3630,18 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         float side=transmit ? -1.0 : 1.0;
                         float co=side*dot(ns,nextDir);
                         if(co<=0.0 || side*dot(n,nextDir)<=0.0 || ci<=0.0) beta=V(0,0,0);
+#ifdef WF_CYCLES_GLASS
+                        else if(studio) {
+                            // Height-correlated Smith G2/G1. In the Cycles
+                            // convention the refraction Jacobian cancels
+                            // between evaluation and the sampled direction PDF.
+                            float cv=max(1e-6,-dot(ns,d.xyz));
+                            float a2=alphaG*alphaG;
+                            float iv=cv+sqrt(cv*cv+a2*max(0.0,1.0-cv*cv));
+                            float lo=sqrt(co*co+a2*max(0.0,1.0-co*co))-co;
+                            beta*=(iv*co)/(iv*co+cv*lo);
+                        }
+#endif
                         else beta*=(transmit ? eta*eta : 1.0)*(2.0*co)/
                             (co+sqrt(co*co+alphaG*alphaG*max(0.0,1.0-co*co)));
                     } else nextDir=reflect(d.xyz,n);
@@ -3654,15 +3750,18 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #if defined(WF_COST0) && defined(WF_COST1)
                     // Use completed samples only. The profile gives the
                     // dispatch fraction still pending after this vertex.
+                    float floorKeep=bounce==0u ? .7 : .55;
+                    // A min with a value bounded below by floorKeep cannot
+                    // change these paths. Avoid gathering their RGB moments.
                     if(adaptive && bounce<2u && sampleNo>=4u && finish==0u &&
-                       skin==0.0 && peak<.5 && peak>0.0) {
+                       skin==0.0 && peak<.5 && keep>floorKeep) {
                         V m2=queueMoments(i,size).xyz;
                         float variance=max(0.0,signalY(m2))/float(sampleNo-1u);
                         float cost=float(bounce==0u ? WF_COST0 : WF_COST1)*.001;
                         // Luminance-weighted channel variance protects noisy pixels. Keep a
                         // floor even if rare transport has never been seen.
                         float target=max(2.0*peak,1.0-cost+variance*300.0);
-                        keep=min(keep,clamp(target,bounce==0u ? .7 : .55,1.0));
+                        keep=min(keep,max(target,floorKeep));
                     }
 #endif
                     uint coin=wfSeed(i)^sampleNo*0xa24baed5u^bounce*0xc2b2ae35u^0x512bb63bu;

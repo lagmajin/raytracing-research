@@ -421,3 +421,83 @@ vs .00504845. Neither explains the shared deficit. Vulkan started at
 bounce comparisons. No exposure compensation. Source checks unchanged
 during experiment (issue 138 and sub1 issue 22, main a2a05462).
 No unreviewed upstream revision promoted.
+
+## Transmission and depth-cap audit
+
+Same hardware, view, hair, lighting, sample count and terminal settings as
+the preceding early-continuation experiment. OptiX Cycles 4.3 at 256 spp
+with maximum bounces 1, 2, 3 versus Studio 12 spp depth 3, 4, 5. Use
+blender_reference.py with --passes --samples 256 --depth N, and
+compare_depth_caps.py --layer Completo --step C1.exr A3 --step C2.exr A4
+--step C3.exr A5 with corresponding Studio transport directories (dxr
+and vulkan subdirectories). Differences are signed differences of depth
+caps, not individual path events. Cycles direct Y stayed .04520230.
+
+The Cycles reference increments for the second and third caps are
+.00102408 and .00035147. The TransCol times TransInd contributions
+grow by .00075332 and .00031095 respectively. Group pixels by their
+largest Cycles indirect lobe. At depth 3 DXR errors integrated over
+the full frame from diffuse, glossy and transmission regions were
++.00015449, +.00002158 and -.00047289. The mean hid cancellation.
+These masks do not identify individual Studio lobes.
+
+Two omissions were found. Studio dropped image-driven Principled
+Transmission Weight and never sampled explicit lamps on rough glass.
+Enable RT_STUDIO_TRANSMISSION with --studio --studio-transmission on
+blender_geometry.py. **Pair the export with the corresponding shaders**.
+This experimental format reuses the emission tile for weight, IOR and
+a marker, with a second marker in the F0 tile. Legacy readers would see
+false emission. Use only non-emissive non-SSS materials with supported
+image or constant-factor Invert over active UVs, IOR up to 3 and F0 below
+.49. Avoid colliding legacy high-F0 materials with saturated blue emission.
+In this test unchanged atlas bytes identified the old textures, and only
+two new tiles differed. Geometry and WFL were reused. No name-based tuning.
+
+RT_STUDIO_CYCLES_GLASS uses the height-correlated Smith ratio
+(1+LambdaV)/(1+LambdaV+LambdaL) and cancels the shared transmission
+Jacobian in the sampled weight. See [Heitz](https://jcgt.org/published/0003/02/03/)
+and the [Cycles microfacet implementation](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/closure/bsdf_microfacet.h).
+No external code imported. On its own this only raised DXR indirect by
+.00000032. RT_STUDIO_GLASS_NEE adds four stratified lamp proposals and
+one shadow query for rough glass (alpha above .01). It uses a biased
+density-ratio filter because these lamps have no complementary geometry
+hit estimator. Reservoir selection compensates the visibility subsampling,
+not the density filter. Thin interfaces, caustics, smooth glass and
+overlapping media are not solved.
+
+| Variant | DXR indirect Y | VK indirect Y | DXR/VK linear RMSE |
+|---|---:|---:|---:|
+| Previous adaptive + bypass |.00506681|.00506190|.056152 / .056096|
+| + correlated glass + transmission images |.00488447|.00487969|.050138 / .050075|
+| + single unfiltered glass proposal |.00656559|.00658544|.278419 / .284351|
+| + single filtered instead |.00505683|.00505424|.049518 / .04945|
+| + four filtered instead |.00515694|.00515217|.049282 / .049219|
+
+With four proposals, display MAE fell from 8.410/8.410 to 7.987/7.987.
+Transmission-region error fell to -.00032347/-.00032210. Direct Y
+regressed from .044940 to .043400, so keep this a quality experiment.
+The remaining deficit cannot be attributed solely to the glass model.
+
+Fresh processes, three dispatch/workload samples per setting, ON then OFF
+for the measured suffix costs, all four proposals enabled. No outliers
+discarded. GPU timings exclude AS and startup.
+
+| API | ON ms | OFF ms | ON/OFF last-run linear RMSE |
+|---|---|---|---|
+| DXR |99.997,100.295,163.549|104.355,101.913,166.756|.04928215/.04928295|
+| Vulkan |152.874,115.460,118.981|116.909,119.940,117.409|.04921939/.04922004|
+
+Skip RGB variance fetches when the existing keep probability already
+falls below the floor. In isolation with correlated glass only, the
+before/after medians were 97.287/102.808 DXR and 112.487/112.298 Vulkan,
+so no isolated speedup claim. DXR repeated ON images had mean absolute
+linear difference .00000359 and peak .04413, Vulkan was identical.
+The old DXR stall is intermittent, not explained by the selector alone.
+No default promotion. Issue 138 and sub1 issue 22 unchanged, sub1
+a2a05462 still ahead of the reviewed revision.
+
+| Cap | Cycles Y | DXR before / after | Vulkan before / after |
+|---|---:|---:|---:|
+| 1 |.00398808|.00398541 / .00395783|.00398164 / .00395378|
+| 2 |.00501216|.00481897 / .00486188|.00481298 / .00485512|
+| 3 |.00536363|.00506681 / .00515694|.00506190 / .00515217|

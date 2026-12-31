@@ -153,6 +153,14 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
         if(skin==0.0) {
             float3 extra=studioTex(m.textureLayer,uv+.5);
             transmission.x=extra.r;
+#ifdef WF_STUDIO_TRANSMISSION
+            if(extra.r>=.5 && glow.b>3.99) {
+                transmission.x=max(0.0,extra.r-128.0/255.0);
+                transmission.y=clamp(glow.r*.25,0.0,1.0);
+                ior=1.0+glow.g*.5;
+                glow*=0.0;
+            }
+#endif
             if(extra.g+extra.b>0.0 && asuint(a.w)!=0xffffffffu) {
                 Quad face=quads[asuint(a.w)];
                 axis=glassNormal(n,face.u,face.v,face.uvU,face.uvV,extra.gb*2.0-1.0);

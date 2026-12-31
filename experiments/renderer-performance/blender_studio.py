@@ -131,7 +131,29 @@ def glass_map(material,path,normal=False):
     return True
 
 
-def studio_map(material,path,size=512,guides=None,tag=None):
+def transmission_image(sock,size):
+    """Support active UV image weights, optionally inverted with constant Fac."""
+    node=source(sock)
+    fac=0.
+    if node and node.type=='INVERT' and not node.mute and not node.inputs[0].is_linked:
+        fac=node.inputs[0].default_value
+        sock=node.inputs[1]
+        node=source(sock)
+    if not node or node.type!='TEX_IMAGE' or node.mute or not node.image or sock.links[0].from_socket.name!='Color':
+        return None
+    uv=node.inputs['Vector']
+    mapping=source(uv)
+    if mapping and mapping.type=='MAPPING':
+        if any(s.is_linked for s in mapping.inputs[1:]) or [tuple(s.default_value) for s in mapping.inputs[1:]]!=[(0,0,0),(0,0,0),(1,1,1)]:
+            return None
+        uv=mapping.inputs[0]
+    if uv.is_linked and (source(uv).type!='TEX_COORD' or uv.links[0].from_socket.name!='UV'):
+        return None
+    v=image_pixels(node,size)@np.array([.2126,.7152,.0722],dtype='f')
+    return np.clip(v+fac*(1-2*v),0,1)
+
+
+def studio_map(material,path,size=512,guides=None,tag=None,transmission=False):
     if size not in (512,1024,2048):
         raise ValueError('unsupported Studio tile size')
     def sample(node):
@@ -197,6 +219,15 @@ def studio_map(material,path,size=512,guides=None,tag=None):
         f0=((eta-1)/(eta+1))**2*2*p.inputs['Specular IOR Level'].default_value
         extra=atlas[:size,size:]
         extra[:]=[min(1.,f0),.5,.5]
+        # Non-emitting, non-SSS atlas only. Keep normal XY and encode
+        # the IOR independently of Specular IOR Level.
+        if transmission and not emit and f0<.49 and eta<=3 and p==surface:
+            weight=transmission_image(p.inputs['Transmission Weight'],size)
+            if weight is not None and weight.max()>0:
+                extra[:,:,0]+=128/255
+                atlas[size:,size:,0]=weight
+                atlas[size:,size:,1]=(eta-1)/2
+                atlas[size:,size:,2]=1.
         normal=source(p.inputs['Normal'])
         if (normal and normal.type=='NORMAL_MAP' and normal.space=='TANGENT'
                 and not normal.mute and not normal.uv_map and not normal.inputs['Strength'].is_linked):
