@@ -16,10 +16,13 @@ struct LocalStudy {
     unsigned route=0,rows=8;
     bool tiledRays() const { return route==14 || route==15; }
     unsigned mask=0;
-    void hairProfile(bool quality,unsigned shadowRows,unsigned& planes) {
+    bool sharedHair() const { return route==25 || route==26 || route==29; }
+    void hairProfile(bool quality,unsigned shadowRows,unsigned& planes,bool externalOwners) {
         if(route<19) return;
         if(!quality || planes!=1) throw std::runtime_error("Fiber profiles require quality glass and indirect history");
         rows=shadowRows;
+        // DXR keeps owners in a separate uint UAV. Vulkan appends one uvec4 plane.
+        if(sharedHair()) planes+=externalOwners ? 3u : 4u;
         if(route==19 || route==20) planes+=route==19 ? 2u : 3u;
     }
     bool fused(unsigned bounce) const { return bounce<32 && ((mask>>bounce)&1u); }
@@ -70,6 +73,11 @@ struct LocalStudy {
         else if(name=="tau10") route=22;
         else if(name=="tau16-light") route=23;
         else if(name=="tau-safe") route=24;
+        else if(name=="shared-dsm") route=25;
+        else if(name=="bundle") route=26;
+        else if(name=="pixel") route=27;
+        else if(name=="stable") route=28;
+        else if(name=="bundle-stable") route=29;
         else if(name=="32") rows=4;
         else if(name=="128") rows=16;
         else if(name!="64") throw std::runtime_error("Invalid RT_STUDIO_LOCAL");

@@ -130,7 +130,10 @@ def check():
                     assert env.get('RT_STUDIO_LOCAL')==(expected if studio and not inline else None)
                     assert ('--packed-vertices' in cmd)==(studio and not inline and api=='vulkan')
                     assert ('RT_SCENE_POOL' in env)==(not inline and ((api=='dxr') != studio))
-            for option in ('transmit','knots','light','tau16','tau10','tau16-light','tau-safe'):
+            opts.fiber_shadow='auto'
+            cmd,env=render.command(opts,Path('out.pfm'),True)
+            assert env['RT_STUDIO_LOCAL']==('stable' if api=='dxr' else '128')
+            for option in ('transmit','knots','light','tau16','tau10','tau16-light','tau-safe','shared-dsm','bundle','pixel','stable','bundle-stable'):
                 opts.fiber_shadow=option
                 cmd,env=render.command(opts,Path('out.pfm'),True)
                 assert env['RT_STUDIO_LOCAL']==option
@@ -226,6 +229,7 @@ def check():
         app=main.Studio(root)
         assert app.settings()['profile']=='production'
         assert app.settings()['gpu_memory']=='auto'
+        assert app.settings()['fiber_shadow']=='auto'
         app.values['profile'].set('custom')
         app.values['route'].set('cost')
         assert policy.needs_offline(app.settings(),Path('scene.obj'))

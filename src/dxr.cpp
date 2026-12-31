@@ -3004,7 +3004,7 @@ int main(int argc,char** argv) {
             if(j==1 && localStudy.rows!=8) key="s"+std::to_string(localStudy.rows);
             if(localStudy.route>=19) {
                 if(j==1) key="a"+std::to_string(localStudy.route);
-                else if(localStudy.route==21 || localStudy.route==22 || localStudy.route==24) key="1";
+                else if(localStudy.route==21 || localStudy.route==22 || localStudy.route==24 || localStudy.route==27 || localStudy.route==28) key="1";
             }
             auto code=loadComputeBinary(pathPrefix+(j==0 ? lanePrefix : "")+key);
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
@@ -3104,7 +3104,7 @@ int main(int argc,char** argv) {
         }
         unsigned liveSample=0;
         wave_studio::Sequence studioSequence(pathFlags);
-        localStudy.hairProfile(qualityStudio,4,studioSequence.planes);
+        localStudy.hairProfile(qualityStudio,4,studioSequence.planes,true);
         if(laneMode==4) {
             if(studioSequence.planes!=1 || (studioSequence.tag&65536u) || uint64_t(spp)*depth>255)
                 throw std::runtime_error("Lane counts require exclusive diagnostic storage");
@@ -3271,7 +3271,7 @@ int main(int argc,char** argv) {
         }
         const uint64_t mapBytes=(cacheFlags&0x8000u) ? 4*std::min<uint64_t>(mixPixels,65536) : 0;
         // Native local studio queues leave the global queue headers unused.
-        const uint64_t studioIndex=((pathFlags&1572864u) || (studioSequence.tag&1117184u)==1114112u) ? 32ull+8ull*scene.width*scene.height : 0;
+        const uint64_t studioIndex=(localStudy.sharedHair() || (pathFlags&1572864u) || (studioSequence.tag&1117184u)==1114112u) ? 32ull+8ull*scene.width*scene.height : 0;
         const uint64_t shadowHistoryBytes=shadowHistoryEnabled(study) ? 8ull*scene.width*scene.height : 0;
         auto counter=d.buffer(shadowHistoryBytes+studioIndex+headerBytes+mapBytes+(varianceGuard ? 4*mixPixels : 0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto counterRead=d.buffer((globalPath && studioService ? headerBytes : 28)*submitPasses+(lodHD ? ray_lod::Request::resultBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);

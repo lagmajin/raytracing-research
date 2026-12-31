@@ -245,6 +245,9 @@ def render(source, opts, emit, preview=False, session=None):
                     cmd.extend(['--gpu-memory',opts.get('gpu_memory','original')])
                 profile=opts.get('profile','production')
                 cmd.extend(['--profile',profile])
+                fiber=opts.get('fiber_shadow','default')
+                if fiber!='default' and profile=='production' and api!='cpu' and path.with_suffix('.wfl').is_file():
+                    cmd.extend(['--fiber-shadow',fiber])
                 if profile=='custom':
                     cmd.extend(['--route',opts.get('route','base')])
             if collect:

@@ -85,6 +85,8 @@ class Studio:
             entry(f,k.title(),k,str(v))
         f = page('Paths')
         entry(f,'Profile','profile','production',engine.PROFILES)
+        entry(f,'Fiber shadows','fiber_shadow','auto',('auto','default','stable','pixel','shared-dsm','bundle','bundle-stable'))
+        note(f,'Offline Production WFL beauty. Auto uses stable on DXR and default on Vulkan. Maps and cutoffs can change visibility.')
         entry(f,'GPU memory','gpu_memory','auto',('auto','original','local','pool','pack','release','all','lean','hot','ray-hot','virtual'))
         note(f,'Auto uses all on DXR and lean on Vulkan for standard offline Production. With WFL, Auto uses DXR pack or Vulkan ray-hot. Hot requires standard Vulkan beauty.')
         entry(f,'Custom route','route','base',engine.ROUTES)

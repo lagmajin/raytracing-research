@@ -52,8 +52,9 @@ for api in ('dxr','vulkan'):
         film=prefix.with_suffix('.pfm')
         a=SimpleNamespace(scene=scene,build=None,backend=api,guides=None,spp=12,seed=42,depth=4,
             gpu_memory='auto',scene_memory='auto')
-        if mode in ('transmit','knots','tau16','tau10','light','tau16-light','tau-safe'):
+        if mode in ('transmit','knots','tau16','tau10','light','tau16-light','tau-safe','shared-dsm','bundle','pixel','stable','bundle-stable'):
             a.fiber_shadow=mode
+        if mode=='selected':a.fiber_shadow='auto'
         cmd,env=command(a,film,True)
         # Keep the reference fixed even after enabling tuned dispatch in Auto.
         for key in ('RT_WFL_DIAGNOSTIC','RT_WFL_LAST','RT_STUDIO_STAGES','RT_STUDIO_TIGHT',
@@ -79,7 +80,8 @@ for api in ('dxr','vulkan'):
         text=path.read_text(errors='replace')
         if proc.returncode:raise RuntimeError(text[-650:])
         assert 'studio_sources=17 ' in text
-        if hasattr(a,'fiber_shadow') or mode in ('32','128','inline','lean','tail'):assert f'studio_local={mode}\n' in text
+        if mode=='selected':assert 'studio_local='+('stable' if api=='dxr' else '128')+'\n' in text
+        elif hasattr(a,'fiber_shadow') or mode in ('32','128','inline','lean','tail'):assert f'studio_local={mode}\n' in text
         if mode=='auto':assert ('studio_local='+env['RT_STUDIO_LOCAL']+'\n') in text
         if mode=='fiber':assert 'studio_variants=1,0,0' in text
         if mode=='links':assert 'studio_variants=0,1,0' in text

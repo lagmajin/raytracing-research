@@ -43,6 +43,9 @@ def adapter():
 
 def needs_offline(opts,source):
     """Never let a resident preview silently discard an explicit study."""
+    if (opts.get('fiber_shadow','default') not in ('auto','default') and opts.get('profile','production')=='production'
+            and source.with_suffix('.wfl').is_file() and not opts.get('mix')):
+        return True
     if opts.get('gpu_memory') in ('pack','release','all','lean','hot','metadata','ray-hot','virtual'):
         return True
     profile=opts.get('profile','production')

@@ -662,7 +662,7 @@ public:
             std::string(wave_studio::suffix(sampling_.pathOptions))==".wave.qualityglass"));
         sequence_=wave_studio::Sequence(sampling_.pathOptions);
         const bool qualityHair=std::string(wave_studio::suffix(sampling_.pathOptions))==".wave.qualityglass";
-        sampling_.localStudy.hairProfile(qualityHair,16,sequence_.planes);
+        sampling_.localStudy.hairProfile(qualityHair,16,sequence_.planes,false);
         if(qualityHair && sampling_.localStudy.route==3) sampling_.localStudy.rows=16;
         if(std::strcmp(wave_studio::suffix(sampling_.pathOptions),".wave")!=0)
             sampling_.studioWave=sampling_.studioPartition=false;
