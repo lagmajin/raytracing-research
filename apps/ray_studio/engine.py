@@ -249,6 +249,10 @@ def render(source, opts, emit, preview=False, session=None):
                 if profile=='production' and api!='cpu' and path.with_suffix('.wfl').is_file():
                     if api=='vulkan' and opts.get('gpu_schedule')=='serialized':
                         cmd.append('--serialize-gpu')
+                    if api=='vulkan' and opts.get('material_kernel','original')!='original':
+                        cmd.extend(['--material-kernel',opts['material_kernel']])
+                    if opts.get('wave_queue') in ('packed','direct','shadow'):
+                        cmd.extend(['--wave-queue',opts['wave_queue']])
                     if fiber!='default':
                         if api=='dxr' and fiber in ('obb','obb-lite'):
                             fiber+='-stable'

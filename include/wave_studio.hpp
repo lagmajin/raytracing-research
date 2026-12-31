@@ -146,11 +146,12 @@ struct LocalStudy {
     }
     bool fused(unsigned bounce) const { return bounce<32 && ((mask>>bounce)&1u); }
     bool inlineShadow(unsigned bounce,bool last) const { return fused(bounce) || route==7 || (route==8 && last); }
-    void configure(bool local) {
+    void configure(bool local,bool allowWideMaterial=false) {
         const char* mode=std::getenv("RT_STUDIO_LOCAL");
         if(!mode) return;
         if(!local || std::getenv("RT_STUDIO_GRAPH") || std::getenv("RT_STUDIO_FIBER") ||
-           std::getenv("RT_STUDIO_LINKS") || std::getenv("RT_STUDIO_BOUNCE"))
+           ((std::getenv("RT_STUDIO_LINKS") || std::getenv("RT_STUDIO_BOUNCE")) &&
+            !(allowWideMaterial && std::string(mode)=="128")))
             throw std::runtime_error("RT_STUDIO_LOCAL requires plain local native Wavefront");
         std::string name(mode);
         if(name.rfind("mask",0)==0) {
@@ -218,6 +219,10 @@ struct LocalStudy {
         else if(name=="wide-count") route=48;
         else if(name=="traffic-stable") route=49;
         else if(name=="traffic") route=50;
+        else if(name=="packed-queue") route=51;
+        else if(name=="direct-queue") route=52;
+        else if(name=="profile-queue") route=53;
+        else if(name=="shadow-queue") route=54;
         else if(name=="32") rows=4;
         else if(name=="128") rows=16;
         else if(name!="64") throw std::runtime_error("Invalid RT_STUDIO_LOCAL");
@@ -639,6 +644,23 @@ inline void bounceTimes(const uint64_t* ticks,unsigned count,unsigned depth,doub
     }
     std::cerr<<"\n";
 }
+// Profile only. Preserve the three-stage sums and expose the five
+// individual intervals before coalescing them for existing log readers.
+inline void queueTimes(const uint64_t* t,unsigned count,unsigned depth,double scale,uint64_t mask=~uint64_t(0)) {
+    std::vector<uint64_t> merged(1,0);
+    std::cerr<<"studio_queue_bounce_ms=";
+    for(unsigned d=0;d<5*depth;++d) {
+        double ms=0;
+        for(unsigned k=d;k<count;k+=5*depth) ms+=double((t[k+1]-t[k])&mask)*scale;
+        std::cerr<<(d?",":"")<<ms;
+    }
+    std::cerr<<"\n";
+    for(unsigned j=0;j<count;j+=5)
+        for(unsigned k:{2u,4u,5u}) merged.push_back(t[j+k]);
+    merged[0]=t[0];
+    bounceTimes(merged.data(),unsigned(merged.size()-1),depth,scale,mask);
+}
+
 struct Batches {
     unsigned count=2, next=2;
     rt::pso::Clock::time_point start=rt::pso::Clock::now();

@@ -73,6 +73,7 @@ bool wfProxyHit(vec3 o,vec3 d,float low,float high,out vec4 h,out vec4 a,out uin
     a=vec4(rayQueryGetIntersectionBarycentricsEXT(q,true),uintBitsToFloat(mid),uintBitsToFloat(index));
     return true;
 }
+layout(constant_id=114) const bool WF_WRAP_ONCE=false;
 #if defined(WF_NTC) || defined(WF_RGB8)
 vec3 studioTex(MaterialData m,vec2 uv) {
     ivec2 dim=ivec2(m.textureWidth,m.textureHeight);
@@ -81,7 +82,12 @@ vec3 studioTex(MaterialData m,vec2 uv) {
     vec2 f=fract(p);
     vec3 c[4];
     for(uint j=0u;j<4u;++j) {
-        ivec2 q=wrapTexel(ivec2(floor(p))+ivec2(j&1u,j>>1u),dim);
+        // fract bounds either bilinear tap to [-1, dimension].
+        ivec2 q=ivec2(floor(p))+ivec2(j&1u,j>>1u);
+        if(WF_WRAP_ONCE) {
+            q=mix(q,q+dim,lessThan(q,ivec2(0)));
+            q=mix(q,q-dim,greaterThanEqual(q,dim));
+        } else q=wrapTexel(q,dim);
         uint idx=uint(q.y*dim.x+q.x);
 #ifdef WF_RGB8
         c[j]=unpackUnorm4x8(floatBitsToUint(readTexel(m.textureOffset+idx/4u)[idx&3u])).xyz;

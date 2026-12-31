@@ -232,6 +232,11 @@ def command(a,film,studio,*,inline=False,feedback=None):
             env['RT_FIBER_PLAN']=plan
         else:
             forest='oriented32'
+    queue=getattr(a,'wave_queue','original')
+    if queue!='original':
+        if fiber not in ('default','stable') or (fiber=='stable' and a.backend!='dxr'):
+            raise ValueError('Queue layouts require the standard API-specific hair policy')
+        fiber=queue+'-queue'
     if fiber!='default' or forest!='single':
         if (not studio or inline or study or aux or a.guides or a.backend not in ('dxr','vulkan')
                 or getattr(a,'profile','production')!='production' or getattr(a,'cuda_oidn',False)
@@ -241,6 +246,14 @@ def command(a,film,studio,*,inline=False,feedback=None):
             env['RT_FIBER_FOREST']=forest
             env['RT_FIBER_LEAF']=str(leaf)
         if fiber!='default':env['RT_STUDIO_LOCAL']=fiber
+    material=getattr(a,'material_kernel','original')
+    if material!='original':
+        if (a.backend!='vulkan' or not studio or inline or a.guides or
+                env.get('RT_STUDIO_LOCAL')!='128' or getattr(a,'cuda_oidn',False)):
+            raise ValueError('Material variants require Vulkan Production WFL with original queue and default shadows')
+        if 'wrap' in material:env['RT_STUDIO_WRAP_ONCE']='1'
+        if 'link' in material:env['RT_STUDIO_LINKS']='1'
+        if 'depth' in material:env['RT_STUDIO_BOUNCE']='1'
     return cmd,env
 
 
@@ -253,6 +266,8 @@ def prepare_fiber_plan(a,film,studio):
     plan=studio_fiber.read_plan(a)
     if not plan:
         pilot=copy.copy(a)
+        pilot.wave_queue='original'
+        pilot.material_kernel='original'
         pilot.fiber_blas='oriented32'
         pilot.fiber_shadow='traffic-stable' if a.backend=='dxr' else 'traffic'
         path=film.with_suffix('.traffic.pfm')
@@ -302,6 +317,10 @@ def main():
     p.add_argument('--backend',choices=['cpu','dxr','vulkan'],default='cpu')
     p.add_argument('--profile',choices=studio_profiles.PROFILES,default='production')
     p.add_argument('--serialize-gpu',action='store_true',help='Queue concurrent offline Vulkan WFL jobs on the shared submission gate')
+    p.add_argument('--material-kernel',choices=['original','wrap','link','depth','wrap-link','wrap-depth'],
+                   default='original',help='Experimental Vulkan WFL texture and light tree variants')
+    p.add_argument('--wave-queue',choices=['original','packed','direct','shadow'],default='original',
+                   help='Production WFL local dispatch. Uses stable DXR or standard Vulkan shadows.')
     p.add_argument('--fiber-leaf',type=int,choices=[512,1024,2048,4096,8192,16384,32768],default=4096)
     p.add_argument('--fiber-blas',choices=['single','spatial','contiguous','density','directions','rotate','oriented','oriented2','oriented8','oriented16','oriented32','oriented64','guided','adaptive','auto'],default='single',
                    help='Production WFL hair layout. Guided collects one pilot on cache miss')

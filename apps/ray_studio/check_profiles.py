@@ -151,6 +151,17 @@ def check():
                 if layout=='guided':
                     assert env['RT_FIBER_PLAN']=='234'
                     del opts.fiber_plan
+            opts.fiber_shadow='auto'
+            for q in ('packed','direct','shadow'):
+                opts.wave_queue=q
+                _,env=render.command(opts,Path('out.pfm'),True)
+                assert env['RT_STUDIO_LOCAL']==q+'-queue'
+            del opts.wave_queue
+            if api=='vulkan':
+                opts.material_kernel='wrap-link'
+                _,env=render.command(opts,Path('out.pfm'),True)
+                assert env['RT_STUDIO_WRAP_ONCE']==env['RT_STUDIO_LINKS']=='1'
+                del opts.material_kernel
             del opts.fiber_blas
             del opts.fiber_shadow
         opts.profile='balanced'

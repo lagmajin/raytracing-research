@@ -1677,11 +1677,46 @@ uint wfCellLight(uint size,uint samples,uint sampleNo,V p,uint lightsN,uint pixe
 #if defined(WF_DELTA_PATH) || defined(WF_SPATIAL_GI)
 #include "path_studies.inc"
 #endif
+// Separate producer/consumer words avoid a device memory group fence.
+// Local pixel offsets fit in six bits. Zero denotes an unused lane.
+bool wfCompactWord(uint route,uint phase) {
+    return route==51u || (route==54u && phase==0u);
+}
+void wfProfileSort(uint base,uint lane,uint size,bool forceSort) {
+    uint entry=base+lane<size ? wfIndex(6u*size+base+lane,3u) : 0u;
+    uint bin=(entry>>6u)&3u,rank=0u;
+    bool activeLane=entry!=0u;
+    if(lane==0u) wfCounts=0u;
+#ifdef WF_DX
+    AllMemoryBarrierWithGroupSync();
+#else
+    memoryBarrierBuffer(); barrier();
+#endif
+    if(activeLane) { WF_ADD(wfCounts,1u<<(8u*bin),rank); }
+    WF_SYNC;
+    uint prefix=wfCounts*0x01010101u;
+    uint count=prefix>>24u;
+    uint peak=max(max(wfCounts&255u,(wfCounts>>8u)&255u),max((wfCounts>>16u)&255u,wfCounts>>24u));
+    bool identity=!forceSort && count==64u && peak>=60u;
+    if(base>=size) return;
+    if(identity || count==0u) {
+        if(lane==0u) wfStore(6u*size+base,floats(U(0u,identity?65u:0u,0u,0u)));
+    } else if(activeLane) {
+        uint shift=8u*bin;
+        uint slot=((rank>>shift)&255u)+(((prefix<<8u)>>shift)&255u);
+        wfStore(6u*size+base+slot,floats(U(base+(entry&63u),count,0u,0u)));
+    }
+}
 void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bool forceSort,bool last) {
     uint options=sampleNo;
     sampleNo&=255u;
     uint i=base+lane;
     uint phase=uint(WF_PHASE);
+    bool words=WF_ROUTE==51 || WF_ROUTE==52 || WF_ROUTE==54;
+    if(WF_ROUTE==53 && step>=65536u) {
+        wfProfileSort(base,lane,size,forceSort);
+        return;
+    }
     uint bounce=step/3u;
     // Only the material phase is specialized. Keep the actual RNG depth.
     if(WF_BOUNCE==1) bounce=0u;
@@ -2237,10 +2272,23 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             // Shadow workers can consume half a queue or two independent queues.
             uint tile=phase==2u ? i&~63u : base;
             if(tile>=size) return;
+            if(words) {
+                uint src=phase-1u;
+                if(i>=size) {
+                    if(phase==2u) return;
+                    live=false;
+                } else {
+                    uint word=wfIndex(6u*size+i,src);
+                    live=wfCompactWord(uint(WF_ROUTE),src) ? (i-tile)<(wfIndex(6u*size+tile,src)>>6u) : word!=0u;
+                    if(live) i=tile+(word&63u);
+                }
+            } else {
             uint queued=bits(wfLoad(6u*size+tile).y);
+            if(WF_ROUTE==53 && queued==0u && i<size && phase==1u) wfEnqueue(size,i,3u,0u);
             if(queued==0u) return;
             live=(i-tile)<queued;
             if(live && queued!=65u) i=bits(wfLoad(6u*size+i).x);
+            }
         }
 #ifdef WF_SM
         wfRecordSM(phase,live);
@@ -2254,7 +2302,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
+                #ifdef WF_DX
+                if(WF_ROUTE>=19 && WF_ROUTE<=54) {
+#else
                 if(WF_ROUTE>=19 && WF_ROUTE<=50) {
+#endif
                     F flux=wfLoad(weightSlot+i);
                     V tr=V(1,1,1);
                     bool reused=false;
@@ -2310,14 +2362,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         float commonT=(wfFlags()&4096u)!=0u ? .909*wfLoad(studioBase+1023u).y : 0.0;
                         // T=exp(-tau). Only stop for a known contractive achromatic medium.
                         float cutoff=WF_ROUTE==21 || WF_ROUTE==23 ? 1.0/65536.0 : WF_ROUTE==22 ? 1.0/1024.0 : -1.0;
-                        if(WF_ROUTE==27 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41 || WF_ROUTE==45 || WF_ROUTE==49) {
+                        if(WF_ROUTE==27 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41 || WF_ROUTE==45 || WF_ROUTE==49 || WF_ROUTE>=51) {
                             // Budget per channel of the pre-filter sample. wfAdd receives
                             // normalized energy; Welford multiplies by samples at retirement.
                             V energy=abs(flux.xyz);
                             float peak=max(energy.x,max(energy.y,energy.z));
                             cutoff=min(.001,1e-6/(max(peak,1e-20)*float(samples)*float(wfDepth())));
                         }
-                        if(WF_ROUTE==24 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41 || WF_ROUTE==45 || WF_ROUTE==49) {
+                        if(WF_ROUTE==24 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34 || WF_ROUTE==38 || WF_ROUTE==41 || WF_ROUTE==45 || WF_ROUTE==49 || WF_ROUTE>=51) {
                             // Limit the omitted addend to < 1/4 ULP of both FP32 sums.
                             // A zero channel forces traversal down to zero transmittance.
                             V budget=abs(wfLoad(i).xyz);
@@ -2571,7 +2623,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         }
 #endif
         // Local queues overwrite their input. Global streams use disjoint words.
-        if(!stream) {
+        if(!stream && !words) {
 #ifdef WF_DX
         AllMemoryBarrierWithGroupSync();
 #else
@@ -3337,6 +3389,29 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         }
     }
     if(fusedShadow && phase==1u) return;
+    if(!worldQueue && WF_ROUTE==53) {
+        if(base+lane<size) wfEnqueue(size,base+lane,3u,live ? 256u|(bin<<6u)|(i&63u) : 0u);
+        return;
+    }
+    if(!worldQueue && words) {
+        if(!wfCompactWord(uint(WF_ROUTE),phase)) {
+            if(base+lane<size) wfEnqueue(size,base+lane,phase,live ? 64u|(i&63u) : 0u);
+            return;
+        }
+        if(lane==0u) wfCounts=0u;
+        WF_SYNC;
+        uint old=0u;
+        if(live) { WF_ADD(wfCounts,1u<<(8u*bin),old); }
+        WF_SYNC;
+        uint prefix=wfCounts*0x01010101u;
+        uint count=prefix>>24u;
+        if(live) {
+            uint shift=8u*bin;
+            uint slot=((old>>shift)&255u)+(((prefix<<8u)>>shift)&255u);
+            wfEnqueue(size,base+slot,phase,(count<<6u)|(i&63u));
+        } else if(count==0u && lane==0u && base<size) wfEnqueue(size,base,phase,0u);
+        return;
+    }
     if(stream && phase==1u) {
         // One packed reservation for shadow and continuation. Each byte
         // counts at most 64 lanes, so the low byte cannot carry.

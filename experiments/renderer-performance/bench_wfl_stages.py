@@ -66,7 +66,11 @@ if calibrate:
     modes.pop()
     if stages or modes[0]!='selected' or any(m not in ('selected','rotate','oriented2','oriented','oriented8','oriented16','oriented32','oriented64','guided','adaptive') and not re.fullmatch('leaf(512|1024|2048|4096|8192|16384|32768)',m) for m in modes):
         raise ValueError('Calibration requires resident selected and leaf sizes or rotated bundles')
+import os
+target=os.environ.get('BENCH_API','both')
+if target not in ('both','dxr','vulkan'):raise ValueError('Unknown API')
 for api in ('dxr','vulkan'):
+    if target not in ('both',api):continue
     records=[]
     for i,mode in enumerate(modes):
         prefix=out/f'{api}-{i}-{mode}'
@@ -122,6 +126,27 @@ for api in ('dxr','vulkan'):
             interval=True
             a.fiber_blas='guided' if mode.startswith('plan-') else 'oriented64'
             a.fiber_shadow='stable-count' if api=='dxr' else 'full-count'
+        queue=mode in ('queue-base','packed-queue','direct-queue','profile-queue','shadow-queue')
+        sweep=re.fullmatch(r'(base|packed|shadow)(1024|2048|4096|8192|16384)',mode)
+        wrap=mode in ('wrap','wrap-packed','wrap-link','wrap-depth')
+        if wrap:
+            assert api=='vulkan'
+            queue=True
+        if queue:
+            a.fiber_blas=os.environ.get('BENCH_LAYOUT_'+api.upper(),'oriented64')
+            a.fiber_plan=os.environ.get('BENCH_PLAN_'+api.upper())
+            a.fiber_shadow=('packed-queue' if mode=='wrap-packed' else
+                            'auto' if wrap or mode=='queue-base' else mode)
+        if mode in ('queue-link','queue-depth'):
+            assert api=='vulkan'
+            queue=True
+            a.fiber_blas='oriented64'
+            a.fiber_shadow='auto'
+        if sweep:
+            queue=True
+            a.fiber_blas='oriented64'
+            a.fiber_leaf=int(sweep[2])
+            a.fiber_shadow='auto' if sweep[1]=='base' else sweep[1]+'-queue'
         cmd,env=command(a,film,True)
         if getattr(a,'fiber_blas',None)=='guided':
             assert env['RT_FIBER_FOREST']=='guided', 'Run pilot first'
@@ -130,9 +155,15 @@ for api in ('dxr','vulkan'):
                     'RT_STUDIO_FIBER','RT_STUDIO_LINKS'):
             env.pop(key,None)
         if mode!='auto' and not hasattr(a,'fiber_shadow'):env.pop('RT_STUDIO_LOCAL',None)
+        if wrap:env['RT_STUDIO_WRAP_ONCE']='1'
+        if mode in ('wrap-link','queue-link'):env['RT_STUDIO_LINKS']='1'
+        if mode in ('wrap-depth','queue-depth'):env['RT_STUDIO_BOUNCE']='1'
         env['RT_STUDIO_TIMING']='1'
         if stages:env.update(RT_STUDIO_STAGES='1',RT_WFL_LAST='1',RT_STUDIO_FRAMES='6')
-        else:env['RT_STUDIO_FRAMES']='6'
+        else:
+            frames=int(os.environ.get('BENCH_FRAMES','6'))
+            if not 6<=frames<=64: raise ValueError('Expected 6 to 64 resident frames')
+            env['RT_STUDIO_FRAMES']=str(frames)
         if mode in ('hair','root'):
             if not stages:raise ValueError('Diagnostics only allowed with stages')
             env['RT_WFL_DIAGNOSTIC']=mode
@@ -158,7 +189,15 @@ for api in ('dxr','vulkan'):
             assert 'fiber_layout_histogram=' in text
         if interval:
             assert int(re.search(r'fiber_rotations=(\d+)',text)[1])==int(re.search(r'fiber_blas=(\d+)',text)[1])>0
-        if mode=='pilot' or interval or framed or mode.startswith(('forest','compare-','leaf','obb','density')):
+        if queue:
+            assert env['RT_FIBER_FOREST']==a.fiber_blas
+            assert 'fiber_blas=' in text
+            assert 'studio_local='+env.get('RT_STUDIO_LOCAL','128')+'\n' in text
+            if mode=='profile-queue' and stages:
+                split=list(map(float,re.search(r'studio_queue_bounce_ms=([0-9.,eE+-]+)',text)[1].split(',')))
+                assert len(split)==20 and min(split)>=0
+                prefix.with_suffix('.split').write_text(json.dumps(split))
+        elif mode=='pilot' or interval or framed or mode.startswith(('forest','compare-','leaf','obb','density')):
             assert 'fiber_blas=' in text
             assert 'studio_local='+env['RT_STUDIO_LOCAL']+'\n' in text
         elif mode in ('selected','calibrated'):assert 'studio_local='+('stable' if api=='dxr' else '128')+'\n' in text
@@ -233,7 +272,7 @@ for api in ('dxr','vulkan'):
         diff=rgb.astype(float)-ref
         def numbers(key):return list(map(float,re.search(key+r'=([0-9.,eE+-]+)',text)[1].split(',')))
         gpu=numbers('studio_stage_bounce_ms' if stages else 'studio_frames_ms')
-        assert len(gpu)==(12 if stages else 6)
+        assert len(gpu)==(12 if stages else frames)
         ms=sum(gpu) if stages else statistics.median(gpu[1:])
         row=dict(loads=loads,blas=int(re.search(r"fiber_blas=(\d+)",text)[1]) if "fiber_blas=" in text else 0,api=api,mode=mode,index=i,gpu=gpu,ms=ms,peak=peak,max_abs=float(abs(diff).max()),rmse=float(np.sqrt(np.mean(diff**2))))
         records.append(row)

@@ -3037,6 +3037,7 @@ int main(int argc,char** argv) {
                 if(j==1) key="a"+std::to_string(localStudy.route);
                 else if(localStudy.route==21 || localStudy.route==22 || localStudy.route==24 || localStudy.route==27 || localStudy.route==28 || localStudy.route==30 || localStudy.route==34 || localStudy.route==35 || localStudy.route>=36) key="1";
             }
+            if(localStudy.route>=51 && j==0) key="r"+std::to_string(localStudy.route);
             auto code=loadComputeBinary(pathPrefix+(j==0 ? lanePrefix : "")+key);
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature=rootSig.Get();
@@ -3326,7 +3327,7 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12QueryHeap> query;
         check(d.device->CreateQueryHeap(&qh,IID_PPV_ARGS(&query)),"CreateQueryHeap");
         auto ticks=d.buffer(24*submitPasses,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
-        const unsigned strideTiming=pathWave && std::getenv("RT_STUDIO_STAGES") ? 3u*depth : 1u;
+        const unsigned strideTiming=pathWave && std::getenv("RT_STUDIO_STAGES") ? (localStudy.route==53?5u:3u)*depth : 1u;
         ComPtr<ID3D12QueryHeap> sampleQuery;
         ComPtr<ID3D12Resource> sampleTicks;
         // In profiler mode reuse the single-frame query layout on the last resident frame.
@@ -3584,7 +3585,7 @@ int main(int argc,char** argv) {
                             bindTraceResources();
                             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
                         }
-                        if(sampleQuery && !timingFrames && frame+1==studioSequence.count && (!step || strideTiming>1)) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+step);
+                        if(sampleQuery && !timingFrames && frame+1==studioSequence.count && (!step || strideTiming>1)) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+(localStudy.route==53?5*(step/3)+2*(step%3):step));
                         if(step%3==2 && localStudy.inlineShadow(step/3,step/3+1==unsigned(depth))) continue;
                         if(step%3==1 && localStudy.fused(step/3)) d.list->SetPipelineState(pathStages[2].Get());
                         else if(byDepth && step%3==1 && step>=3)
@@ -3632,6 +3633,13 @@ int main(int argc,char** argv) {
                             group.pGlobalBarriers=&dependency;
                             enhanced->Barrier(1,&group);
                         } else d.uavBarrier();
+                        if(localStudy.route==53 && step%3!=2) {
+                            if(sampleQuery && !timingFrames && frame+1==studioSequence.count && strideTiming>1)
+                                d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+5*(step/3)+2*(step%3)+1);
+                            d.list->SetComputeRoot32BitConstant(7,step+65536u,offsetof(Params,group)/4);
+                            d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                            d.uavBarrier();
+                        }
                     }
                     if(sampleQuery && !timingFrames && frame+1==studioSequence.count) {
                         d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,UINT(spp)*strideTiming);
@@ -3913,7 +3921,9 @@ int main(int argc,char** argv) {
             auto t=static_cast<const uint64_t*>(ptr);
             if(timingFrames) wave_studio::frameTimes(t,studioSequence.count,1000./frequency);
             else {
-                if(strideTiming>1) {
+                if(strideTiming>1 && localStudy.route==53)
+                    wave_studio::queueTimes(t,spp*strideTiming,depth,1000./frequency);
+                else if(strideTiming>1) {
                     wave_studio::stages(t,spp*strideTiming,1000./frequency);
                     wave_studio::bounceTimes(t,spp*strideTiming,depth,1000./frequency);
                 }

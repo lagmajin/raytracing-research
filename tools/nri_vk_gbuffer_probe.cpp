@@ -659,7 +659,7 @@ public:
         }
         sampling_.localStudy.configure(sampling_.pathWave && (sampling_.pathOptions&2048u) &&
             !(sampling_.pathOptions&2u) && (std::string(wave_studio::suffix(sampling_.pathOptions))==".wave" ||
-            std::string(wave_studio::suffix(sampling_.pathOptions))==".wave.qualityglass"));
+            std::string(wave_studio::suffix(sampling_.pathOptions))==".wave.qualityglass"),true);
         sequence_=wave_studio::Sequence(sampling_.pathOptions);
         const bool qualityHair=std::string(wave_studio::suffix(sampling_.pathOptions))==".wave.qualityglass";
         sampling_.localStudy.hairProfile(qualityHair,16,sequence_.planes,false);
@@ -686,7 +686,7 @@ public:
             vkCheck(vkCreateQueryPool(device_, &queryInfo, nullptr, &timestampPool_), "vkCreateQueryPool(timestamps)");
             if((!sampling_.studio.empty() || (sampling_.pathWave && std::getenv("RT_GRID_WAVE"))) && sampling_.samples<=4096 && (sequence_.count>1 || std::getenv("RT_STUDIO_STAGES"))) {
                 timingFrames_=sequence_.count>1 && !(std::getenv("RT_STUDIO_STAGES") && std::getenv("RT_WFL_LAST"));
-                stageCount_=timingFrames_ ? sequence_.count : 3*(1+sampling_.bounces)*sampling_.samples;
+                stageCount_=timingFrames_ ? sequence_.count : (sampling_.localStudy.route==53?5:3)*(1+sampling_.bounces)*sampling_.samples;
                 queryInfo.queryCount=stageCount_+1;
                 vkCheck(vkCreateQueryPool(device_,&queryInfo,nullptr,&studioPool_),"studio timestamps");
             }
@@ -1171,7 +1171,7 @@ public:
                     }
                     push.right[3]=float(s+sequence_.word(frame+(sampling_.studioService ? sampleFrame_ : 0u)));
                     for(uint32_t j=0;j<3u*(1+sampling_.bounces);++j) {
-                        if(studioPool_ && !timingFrames_ && frame+1==sequence_.count) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,s*steps+j);
+                        if(studioPool_ && !timingFrames_ && frame+1==sequence_.count) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,sampling_.localStudy.route==53?5*(s*(1+sampling_.bounces)+j/3)+2*(j%3):s*steps+j);
                         if(j%3==2 && sampling_.localStudy.inlineShadow(j/3,j/3==sampling_.bounces)) continue;
                         auto activeStage=j%3 ? pathStages_[j%3-1] : pipeline_;
                         if(j%3==1 && sampling_.localStudy.fused(j/3)) activeStage=pathStages_[2];
@@ -1192,6 +1192,14 @@ public:
                         else {
                             uint32_t rows=j%3==2 ? sampling_.localStudy.rows : 8;
                             vkCmdDispatch(command,(width_+7)/8,(height_+rows-1)/rows,1);
+                        }
+                        if(sampling_.localStudy.route==53 && j%3!=2) {
+                            vkCmdPipelineBarrier(command,traceStages(),traceStages(),0,1,&stage,0,nullptr,0,nullptr);
+                            if(studioPool_ && !timingFrames_ && frame+1==sequence_.count)
+                                vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,5*(s*(1+sampling_.bounces)+j/3)+2*(j%3)+1);
+                            push.meta[2]=j+65536u;
+                            vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
+                            vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
                         }
                         if(sampling_.studioSync && !global) {
                             // Local dispatches consume only compute storage writes.
@@ -1539,8 +1547,10 @@ public:
             std::vector<uint64_t> ticks(stageCount_+1);
             vkCheck(vkGetQueryPoolResults(device_,studioPool_,0,stageCount_+1,ticks.size()*8,ticks.data(),8,
                 VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WAIT_BIT),"studio stages");
-            (timingFrames_ ? wave_studio::frameTimes : wave_studio::stages)(ticks.data(),stageCount_,timestampPeriodNs_/1e6,~uint64_t(0)>>(64-timestampValidBits_));
-            if(!timingFrames_) wave_studio::bounceTimes(ticks.data(),stageCount_,1+sampling_.bounces,
+            if(!timingFrames_ && sampling_.localStudy.route==53)
+                wave_studio::queueTimes(ticks.data(),stageCount_,1+sampling_.bounces,timestampPeriodNs_/1e6,~uint64_t(0)>>(64-timestampValidBits_));
+            else (timingFrames_ ? wave_studio::frameTimes : wave_studio::stages)(ticks.data(),stageCount_,timestampPeriodNs_/1e6,~uint64_t(0)>>(64-timestampValidBits_));
+            if(!timingFrames_ && sampling_.localStudy.route!=53) wave_studio::bounceTimes(ticks.data(),stageCount_,1+sampling_.bounces,
                 timestampPeriodNs_/1e6,~uint64_t(0)>>(64-timestampValidBits_));
             if(sequence_.count==1 && std::getenv("RT_GRID_WAVE")) {
                 const unsigned stride=3*(1+sampling_.bounces);
@@ -3071,9 +3081,9 @@ private:
             vkCheck(result,"timing reference pipeline");
         }
         if(sampling_.pathWave) {
-            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4},{85,20,4},{86,24,4},{87,28,4},{88,32,4},{113,36,4}};
-            uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0,primaryOnly?0u:sampling_.localStudy.route,8};
-            VkSpecializationInfo waveInfo{10,waveEntries,sizeof(values),values};
+            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4},{85,20,4},{86,24,4},{87,28,4},{88,32,4},{113,36,4},{114,40,4}};
+            uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0,primaryOnly?0u:sampling_.localStudy.route,8,std::getenv("RT_STUDIO_WRAP_ONCE")?1u:0u};
+            VkSpecializationInfo waveInfo{11,waveEntries,sizeof(values),values};
             pipelineInfo.stage.pSpecializationInfo=&waveInfo;
             for(unsigned i=0;i<(sampling_.byDepth?4u:sampling_.localStudy.mask?3u:2u);++i) {
                 if(i==2 && sampling_.localStudy.mask) values[8]=7;
