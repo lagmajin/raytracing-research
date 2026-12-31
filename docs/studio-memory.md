@@ -244,3 +244,81 @@ At 16384 photons per trial the periodic box merge reduced MSE from
 2.582 to 2.255 (target 2.6). Radius 32 gave MSE 0.01580 and peak 0.766.
 No VCM MIS or production integration. Both cases need separate local
 quality guards before deployment.
+
+## Offline scene placement
+
+RTX 4070 Ti driver 621.47, Release. Both APIs 1920x1080 requested 4 spp,
+depth 4, seed 42 on DXR and the native Vulkan sequence. Kitchen global
+Wavefront and Junkshop normal.rt adaptive native hair, original materials.
+Reproduce with python tools/bench_scene_memory.py out/new-placement out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt.
+ABBA launches, GPU workload timestamps and native process wall seconds
+including PFM export. Reported usage is sampled device-local memory
+(DXGI CurrentUsage or Vulkan heapUsage), excluding host staging.
+Compare raw floats within each API. Production shading, explicitly
+selected placement. Balanced selects the retained placement per backend
+and scene representation independently of its other shading options.
+
+### Why Kitchen was slow
+
+The previous Vulkan standard path used host-visible scene buffers
+and ran a full raster pass before a Wavefront kernel that generates
+its own camera rays. DXR had no raster cost. In an instrumented run
+(RT_STUDIO_STAGES, RT_GRID_WAVE pointing at the same standard SPIR-V
+prefix to enable global timestamps), total Vulkan workload was 236.22 ms.
+Three wave stages summed to 13.65 + 105.34 + 5.48 ms. About 112 ms
+was outside those stages, including raster and synchronization. With
+--local-scene alone this fell to 33.63 ms total and 8.41 + 17.04 + 5.97
+ms for those stages. This isolates placement, without claiming a PCIe
+counter measurement. Additional local runs ranged from 34 to 105 ms.
+DXR phase zero fell from 36.36 to 10.47 ms in the same placement test.
+
+The new ray-only Wavefront path omits the raster draw and shrinks unused
+attachments from 176947200 bytes to 1024 bytes. Camera and queue dimensions
+now come from outputImage. The first prototype read the 1x1 dummy image,
+yielding 0.48 ms and peak error 969.37. Rejected and repeated both arms
+after fixing dimensions. Compact preserves FP32 position, shading normal
+and UV at 32 instead of 160 bytes per vertex. In Kitchen compact lowered
+usage to 847.29 MiB but took 161.96 / 94.79 ms, versus wide 31.97 / 31.17
+in a second test. No claim that compression alone caused this gap.
+Using compact with pipeline setup took 143.76 / 77.98 ms. Both were
+slower than wide. Studio already promotes buffers on both APIs.
+
+### Final ABBA results
+
+| Scene/API | Original GPU ms | Candidate GPU ms | Mean wall s, original to candidate | Sampled MiB | Decision |
+|---|---|---|---|---|---|
+| Kitchen DXR |64.08 / 60.86|30.92 / 31.66|2.659 to 2.731|980.88 to 1129.59|local for Balanced |
+| Kitchen Vulkan |236.15 / 233.80|32.90 / 32.27|9.157 to 8.998|651.54 to 1375.86|wide for Balanced |
+| Junkshop DXR |200.02 / 158.21|315.89 / 300.73|3.634 to 3.740|1113.33 to 783.69|reject host buffers |
+| Junkshop Vulkan |111.37 / 108.33|93.16 / 243.99|7.238 to 6.839|2819.17 to 1476.67|compact opt-in only |
+
+All candidate and baseline repeats had zero peak difference and zero
+RMSE against the first same-backend frame. The DXR Studio control removed
+--local-scene. The prior late device scheduling policy remains separate.
+An earlier Junkshop Vulkan pair gave 108.08 / 112.00 vs 102.84 / 105.01
+but the final candidate spike prevents automatic adoption. Two launches
+are insufficient for tail statistics. Kitchen GPU speedups of 2.00x and
+7.21x trade device memory for dispatch time. No general wall-time win.
+Automatic placement only applies to offline standard scenes on the tested
+adapter and driver at the measured sample count and depth. For limited
+VRAM select --scene-memory original. No memory-pressure fallback tested.
+
+### Research queue, issues 133 to 131
+
+Sub1 af717442 and #22 unchanged. Independent synthetic CPU checks,
+clang++ -O2 -std=c++17 experiments/renderer-performance/distribution_pilot.cpp.
+No external implementation, network weights or renderer adoption.
+
+* #133: 4096 trials of 256 lognormal samples. Correcting the inverse log
+  mean with half the log variance reduced MSE from 0.00654 (ordinary
+  mean) to 0.00582. Adding +100 with probability 0.001 reduced the
+  corrected estimate's mean by 0.0766 relative to target 1.1. Lower
+  MSE alone hides bias. No complete StatER denoiser.
+* #132: 512 squared midpoint quadrature on uniform azimuth and z,
+  correlated target with uniform marginals. Independent proposal variance
+  0.15042, interpolating conditional slopes at 4 and 16 intervals gave
+  0.00864 and 0.0000592. Mass one numerically. No neural training.
+* #131: binary temporal control, known prior mean 0.5, 4096 independent
+  calibration pairs then 65536 tests. At 50% flips a unit coefficient
+  raised MSE from 0.25 to 0.499. Fitting reverted to 0.25. No reservoir
+  shifting or visibility guarantees inferred from this control.

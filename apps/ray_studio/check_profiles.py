@@ -8,9 +8,31 @@ import tkinter as tk
 import engine
 import main
 import studio_profiles as policy
+import render
 
 
 def check():
+    with patch.object(render,'executable',return_value='probe'), \
+         patch.object(policy,'adapter',return_value='NVIDIA GeForce RTX 4070 Ti, 621.47'), \
+         patch.object(policy,'history_route',return_value='base'):
+        opts=SimpleNamespace(scene=Path('unused.rt'),backend='vulkan',build=None,
+                             profile='balanced',spp=4,depth=4,guides=None,seed=42)
+        for studio in (False,True):
+            cmd,_=render.command(opts,Path('out.pfm'),studio)
+            assert cmd.count('--local-scene')==1 and ('--ray-only' in cmd)==(not studio)
+            assert '--packed-vertices' not in cmd
+            opts.scene_memory='compact'
+            packed,_=render.command(opts,Path('out.pfm'),studio)
+            assert '--packed-vertices' in packed and '--ray-only' in packed
+            opts.scene_memory='auto'
+            cmd,_=render.command(opts,Path('out.pfm'),studio,inline=True)
+            assert '--ray-only' not in cmd
+        opts.backend='dxr'
+        cmd,_=render.command(opts,Path('out.pfm'),False)
+        assert '--local-scene' in cmd and '--ray-only' not in cmd
+        opts.profile='production'
+        cmd,_=render.command(opts,Path('out.pfm'),False)
+        assert '--local-scene' not in cmd
     for backend in ('dxr','vulkan'):
         for route in policy.ROUTES:
             studio=route in policy.STUDIO or route in policy.PILOTS

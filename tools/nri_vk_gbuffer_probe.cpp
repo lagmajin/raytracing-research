@@ -2760,7 +2760,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(std::getenv("RT_GRID_WAVE") ? std::getenv("RT_GRID_WAVE") : shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles,sampling_.poseTriangles!=0);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(std::getenv("RT_GRID_WAVE") ? std::getenv("RT_GRID_WAVE") : shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))+(sampling_.packedVertices ? ".ray32" : "")).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles,sampling_.poseTriangles!=0);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -3203,7 +3203,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     const bool rayOnly=sampling.rayOnly;
     if(rayOnly && (!directShadow || !fullPrimaryRay || benchmarkPairs || positionFetchBenchmark ||
                    sampling.guides || sampling.history || sampling.screenReuse || sampling.cacheFlags ||
-                   sampling.materialWave || sampling.materialSer || sampling.pathWave || sampling.bandShadow))
+                   sampling.materialWave || sampling.materialSer || (sampling.pathWave && sampling.interactive) || sampling.bandShadow))
         throw std::runtime_error("--ray-only requires full-ray direct shading without raster benchmarks, guides, history, screen caches or wave scheduling");
     const uint32_t width = uint32_t(scene.width), height = uint32_t(scene.height);
     const size_t pixels = size_t(width) * height;
@@ -4833,7 +4833,7 @@ int main(int argc, char** argv) {
         if(sampling.pathWave && (!directShaderPath || !noVisibility || !sampling.bounces ||
             sampling.frames!=1 || sampling.events || sampling.guides || sampling.adaptive || transport::selection() ||
             !sampling.specializeScene || sampling.gpuMean || sampling.adaptiveError || sampling.materialSer ||
-            sampling.materialWave || positionFetch || compactTrianglePositions || fullPrimaryRay ||
+            sampling.materialWave || positionFetch || compactTrianglePositions || (fullPrimaryRay && !sampling.rayOnly) ||
             benchmarkPairs || mixDir || scene.aperture!=0))
             throw std::runtime_error("Path wave needs static pinhole direct-shadow, --no-visibility and --indirect-bounces");
         if(sampling.triangleQueries) {

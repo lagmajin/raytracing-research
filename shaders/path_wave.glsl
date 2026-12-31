@@ -5,8 +5,8 @@ vec3 wfForward(){return params.forwardAspect.xyz;}
 vec3 wfLensOffset(float x,float y){return x*params.right.xyz+y*params.up.xyz;}
 vec3 wfEye(){return params.eyeScale.xyz;}
 vec3 wfCamera(uint i,float a,float b) {
-    uint w=uint(imageSize(gPosition).x);
-    return cameraRay(vec2(i%w,i/w)+vec2(a,b),imageSize(gPosition));
+    uint w=uint(imageSize(outputImage).x);
+    return cameraRay(vec2(i%w,i/w)+vec2(a,b),imageSize(outputImage));
 }
 vec3 wfSky(uint i,vec3 d){return environmentLight(i,d,vec3(1),1u,wfEye());}
 uint wfLights(){return sceneLights();}
@@ -210,7 +210,7 @@ void wfRecordSM(uint phase,bool activeLane) {
 #endif
 #include "../include/path_wave.inc"
 void main() {
-    uvec2 dim=uvec2(imageSize(gPosition));
+    uvec2 dim=uvec2(imageSize(outputImage));
     uint base=(gl_WorkGroupID.y*gl_NumWorkGroups.x+gl_WorkGroupID.x)*gl_WorkGroupSize.x*gl_WorkGroupSize.y;
     uint i=base+gl_LocalInvocationIndex;
     if(base>=dim.x*dim.y) return;

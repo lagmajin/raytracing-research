@@ -183,3 +183,15 @@ Offline Custom routes `hot-bin` and `vector-bin` precompute one uint per
 material for Wavefront queue classification. Both retain the original
 material for shading. The second reads a group of four before selecting
 the requested entry. See [measurements](../../docs/studio-memory.md).
+
+## Wavefront scene placement
+
+For offline 4 spp depth 4 on the tested RTX 4070 Ti driver 621.47,
+Balanced uses local buffers for standard DXR and skips the unused raster
+pass for Vulkan. Standard Vulkan keeps the wide vertex layout for speed.
+Studio keeps existing placement. Select compact manually for lower VRAM use.
+Keep Production for the original behavior. With tools/render.py use
+--scene-memory original, local, wide or compact to compare. The last
+two require offline Vulkan Wavefront beauty. Wide can consume substantially
+more device memory than the original standard path. See the
+[measurements](../../docs/studio-memory.md#offline-scene-placement).

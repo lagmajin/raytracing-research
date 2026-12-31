@@ -149,7 +149,7 @@ F wfThroughput(uint size,uint i) {
 uint2 wfDimensions(){return dimensions.xy;}
 #else
 #define WF_DIM uvec2
-uvec2 wfDimensions(){return uvec2(imageSize(gPosition));}
+uvec2 wfDimensions(){return uvec2(imageSize(outputImage));}
 #endif
 uint wfBasePlanes(){return (wfFlags()&4u)!=0u ? 7u : 8u;}
 // The reflected share follows the primary lobe, including through later

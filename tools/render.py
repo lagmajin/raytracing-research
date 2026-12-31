@@ -77,6 +77,27 @@ def command(a,film,studio,*,inline=False):
             for key in ('RT_STUDIO_NTC','RT_STUDIO_GLASS','RT_STUDIO_INDIRECT','RT_STUDIO_LUT'):
                 env.pop(key,None)
             env['RT_PATH_STUDY']=study
+    placement=getattr(a,'scene_memory','auto')
+    if placement=='auto':
+        placement='original'
+        if (not studio and not inline and not study and not a.guides and not getattr(a,'capture',False)
+                and getattr(a,'profile','production')=='balanced'
+                and a.spp==4 and a.depth==4 and a.backend in ('dxr','vulkan')
+                and studio_profiles.adapter()=='NVIDIA GeForce RTX 4070 Ti, 621.47'):
+            placement='wide' if a.backend=='vulkan' else 'local'
+    if placement in ('local','wide','compact'):
+        if a.backend=='cpu' or inline:
+            raise ValueError('Local scene placement requires offline GPU rendering')
+        if '--local-scene' not in cmd:
+            cmd.append('--local-scene')
+    if placement in ('wide','compact'):
+        if (a.backend!='vulkan' or study or a.guides or getattr(a,'capture',False)
+                or (placement=='compact' and any(k in env for k in ('RT_BIN_LAYOUT','RT_PATH_STUDY','RT_STUDIO_BUDGET')))
+                or getattr(a,'profile','production') not in ('production','balanced')):
+            raise ValueError('Ray-only scene placement requires a compatible Vulkan Wavefront beauty shader')
+        cmd+=['--direct-mode','full-ray','--ray-only']
+        if placement=='compact':
+            cmd.append('--packed-vertices')
     return cmd,env
 
 
@@ -94,6 +115,8 @@ def main():
     p.add_argument('--route',choices=studio_profiles.ROUTES,default='base')
     p.add_argument('--path-study',choices=['base','split','gi','both','reservoir','hybrid','reuse','thin','tiles','residual','autogi','segment','cost'],
                    help='experimental adaptive local GPU paths, without NTC or Studio glass/indirect filter')
+    p.add_argument('--scene-memory',choices=['auto','original','local','compact'],default='auto',
+                   help='Offline GPU scene buffers. Compact uses Vulkan ray-only 32-byte vertices.')
     p.add_argument('--device-start',choices=['auto','early','after-load','tail'],default='auto',
                    help='DXR Studio offline device initialization relative to scene loading')
     p.add_argument('--pipeline',choices=['auto','standard','studio'],default='auto')
@@ -133,6 +156,8 @@ def main():
         p.error('Studio requires a .wfl companion and DXR or Vulkan. Select --pipeline standard to ignore .wfl.')
     if a.path_study and (a.backend=='cpu' or a.guides or a.cuda_oidn or a.spp>64 or a.depth>16):
         p.error('Path studies need DXR/Vulkan, beauty only, <=64 spp and <=16 vertices')
+    if a.scene_memory not in ('auto','original') and (a.cuda_oidn or a.backend=='cpu'):
+        p.error('Scene memory controls require native GPU output')
     if a.albedo_guide and not a.cuda_oidn:
         p.error('guide requires --cuda-oidn')
     if a.cuda_oidn and (not studio or suffix!='.png' or a.depth!=4 or a.build):
