@@ -94,12 +94,17 @@ def command(a,film,studio,*,inline=False,feedback=None):
     tuned='original'
     memory=getattr(a,'gpu_memory','original')
     if memory=='auto':
-        # Only the standard offline beauty path passed the memory and time gates.
-        automatic=(a.backend in ('dxr','vulkan') and not (inline or studio or aux or study or a.guides)
+        # Keep interactive, guide, study and custom routes independent of offline placement.
+        automatic=(a.backend in ('dxr','vulkan') and not (inline or aux or study or a.guides)
                    and getattr(a,'profile','production')=='production'
                    and not getattr(a,'capture',False) and not getattr(a,'cuda_oidn',False)
                    and all(getattr(a,k,'auto')=='auto' for k in ('scene_memory','preparation','device_start')))
-        memory=('all' if a.backend=='dxr' else 'lean') if automatic else 'original'
+        memory='original'
+        if automatic:
+            if studio:
+                memory='pack' if a.backend=='dxr' else 'ray-hot'
+            else:
+                memory='all' if a.backend=='dxr' else 'lean'
     if not study:
         history={}
         route=studio_profiles.select(a,studio,inline,history=history)
@@ -173,13 +178,14 @@ def command(a,film,studio,*,inline=False,feedback=None):
     if policy=='arena':
         env.update(RT_OBJ_BALANCE='1',RT_OBJ_ARENA='1')
     if memory in ('hot','metadata','ray-hot','virtual'):
-        if a.backend!='vulkan' or studio or inline or study or aux or route!='base' or a.guides:
+        if a.backend!='vulkan' or (studio and memory in ('hot','metadata')) or inline or study or aux or route!='base' or a.guides:
             raise ValueError('Selective residency requires standard offline Vulkan beauty')
         if memory=='virtual':
             import hashlib
             # Feedback contains no texels. A changed camera or sample budget
             # starts a new working set. Stale assets can only change hit rate.
             key=hashlib.sha256(a.scene.read_bytes())
+            if studio:key.update(a.scene.with_suffix(".wfl").read_bytes())
             # The editor writes a new sibling .rt for each render.
             key.update(repr((str(a.scene.resolve().parent),a.spp,a.depth,a.seed,1024)).encode())
             folder=ROOT/'out'/'studio-vt'

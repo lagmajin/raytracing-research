@@ -86,7 +86,7 @@ class Studio:
         f = page('Paths')
         entry(f,'Profile','profile','production',engine.PROFILES)
         entry(f,'GPU memory','gpu_memory','auto',('auto','original','local','pool','pack','release','all','lean','hot','ray-hot','virtual'))
-        note(f,'Auto uses all on DXR and lean on Vulkan for standard offline Production. Hot and virtual require standard Vulkan beauty without WFL.')
+        note(f,'Auto uses all on DXR and lean on Vulkan for standard offline Production. With WFL, Auto uses DXR pack or Vulkan ray-hot. Hot requires standard Vulkan beauty.')
         entry(f,'Custom route','route','base',engine.ROUTES)
         note(f,'Production preserves the original renderer. Preview samples long shadows and diffuse paths. Interactive samples shadows only. Balanced selects conservatively by GPU and scene type.')
         note(f,'Reference disables the extra Studio indirect filter. It retains the material model and adaptive resolve.')

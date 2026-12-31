@@ -109,6 +109,10 @@ def check():
             assert env.get('RT_HOT_STREAM')==(None if m=='ray-hot' else m)
             assert '--local-scene' in cmd and 'RT_AS_PACK' in env
             for opts.backend,studio,inline in [('dxr',False,False),('vulkan',True,False),('vulkan',False,True)]:
+                if studio and m=='ray-hot':
+                    cmd,env=render.command(opts,Path('out.pfm'),True)
+                    assert '--packed-vertices' in cmd and 'RT_STUDIO_NATIVE' in env
+                    continue
                 try:
                     render.command(opts,Path('out.pfm'),studio,inline=inline)
                 except ValueError:
@@ -121,8 +125,9 @@ def check():
             for inline in (True,False):
                 for studio in (True,False):
                     cmd,env=render.command(opts,Path('out.pfm'),studio,inline=inline)
-                    assert ('RT_AS_PACK' in env)==(not inline and not studio)
-                    assert ('RT_SCENE_POOL' in env)==(api=='dxr' and not inline and not studio)
+                    assert ('RT_AS_PACK' in env)==(not inline)
+                    assert ('--packed-vertices' in cmd)==(studio and not inline and api=='vulkan')
+                    assert ('RT_SCENE_POOL' in env)==(not inline and ((api=='dxr') != studio))
         opts.profile='balanced'
         del opts.gpu_memory
         import json

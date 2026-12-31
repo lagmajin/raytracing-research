@@ -3141,6 +3141,7 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12Resource> studioUpload;
         if(pathFlags&512u) {
             auto data=wave_studio::read(argv[1]);
+            if(std::getenv("RT_STUDIO_TIMING")) std::cerr<<"studio_sources="<<unsigned(data[0])<<" aperture="<<data[1]<<" focus="<<data[2]<<"\n";
             if(pathFlags&2048u) pathFlags|=wave_studio::fiberTable(scene,data);
             if(studioService) originalLights=data;
             studioUpload=d.upload(data.data(),data.size()*sizeof(float));

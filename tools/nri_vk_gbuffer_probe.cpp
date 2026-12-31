@@ -767,7 +767,7 @@ public:
             VkDeviceSize bytes=0;
             vkCheck(vkGetQueryPoolResults(device_,compactPool_,0,1,sizeof(bytes),&bytes,sizeof(bytes),
                                           VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WAIT_BIT),"compact size");
-            if(!bytes || bytes>blasBytes_) throw std::runtime_error("invalid compact size");
+            if(!bytes || bytes>compactSourceBytes_) throw std::runtime_error("invalid compact size");
             bool fits=true;
             if(sampling_.studioBudget) {
                 VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
@@ -779,7 +779,7 @@ public:
                        budget.heapUsage[j]+bytes+(32ull<<20)>budget.heapBudget[j]) fits=false;
             }
             if(fits) {
-                std::cerr<<"blas_pack="<<blasBytes_<<"/"<<bytes<<"\n";
+                std::cerr<<"blas_pack="<<compactSourceBytes_<<"/"<<bytes<<"\n";
                 auto storage=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
                                         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,true);
                 VkAccelerationStructureCreateInfoKHR ci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
@@ -798,7 +798,7 @@ public:
                 mesh.handle=op.dst;
                 mesh.storage=std::move(storage);
                 mesh.build.dstAccelerationStructure=mesh.handle;
-                asStorageBytes_=asStorageBytes_-blasBytes_+bytes;
+                asStorageBytes_=asStorageBytes_-compactSourceBytes_+bytes;
                 VkAccelerationStructureDeviceAddressInfoKHR address{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
                 address.accelerationStructure=mesh.handle;
                 static_cast<VkAccelerationStructureInstanceKHR*>(instanceBuffer_.mapped)->accelerationStructureReference=
@@ -2182,7 +2182,11 @@ private:
         textureBuffer_ = makeBuffer(physical_, device_, textureBytes,
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         std::memcpy(textureBuffer_.mapped, textureTexels.data(), size_t(textureBytes));
-        if(sampling_.pathOptions==2u && sampling_.packedVertices && sampling_.rayOnly && sampling_.localScene)
+        if((sampling_.pathOptions==2u || ((sampling_.pathOptions&2048u) && !sampling_.studioSM && !sampling_.studioClusters &&
+            !sampling_.studioPartition && !sampling_.studioBallot && !sampling_.studioWave &&
+            std::string_view(wave_studio::suffix(sampling_.pathOptions))==".wave.qualityglass" &&
+            wave_studio::qualityAtlas() && std::getenv("RT_STUDIO_GLASS"))) &&
+           sampling_.packedVertices && sampling_.rayOnly && sampling_.localScene && !sampling_.interactive)
             if(auto path=std::getenv("RT_VT_FILE")) setupPages(path,textureBytes,deviceStorageRange,textureTexels.data());
         materialBuffer_ = makeBuffer(physical_, device_, sizeof(GpuMaterial) * materials.size(),
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
@@ -2451,9 +2455,12 @@ private:
 
         if (plan.instances.size() > asProperties.maxInstanceCount)
             throw std::runtime_error("instance count exceeds device limit");
+        // Only instance zero needs a new address after compacting the triangle BLAS.
+        const bool strandPair=(sampling_.pathOptions&2048u) && plan.meshes.size()==2 &&
+            plan.instances.size()==2 && plan.instances[0].mesh==0 && plan.instances[1].mesh==1;
         if(std::getenv("RT_AS_PACK") && sampling_.pathWave && !sampling_.transfer && !sampling_.interactive &&
            !sampling_.studioClusters && !sampling_.roomLean && !std::getenv("RT_STUDIO_CACHE") &&
-           plan.meshes.size()==1 && plan.instances.size()==1) sampling_.roomCompact=true;
+           (strandPair || (plan.meshes.size()==1 && plan.instances.size()==1))) sampling_.roomCompact=true;
         meshes_.resize(plan.meshes.size());
         uint32_t builtTriangles = 0;
         for (size_t i = 0; i < meshes_.size(); ++i) {
@@ -2489,7 +2496,7 @@ private:
             mesh.build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
             mesh.build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
                 | (positionFetch_ ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR : 0);
-            if(sampling_.roomCompact) mesh.build.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
+            if(!i && sampling_.roomCompact) mesh.build.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
             if(sampling_.roomLean) mesh.build.flags |= VK_BUILD_ACCELERATION_STRUCTURE_LOW_MEMORY_BIT_KHR;
             mesh.build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
             mesh.build.geometryCount = 1;
@@ -2503,11 +2510,12 @@ private:
 #endif
             createAccelerationStructure(mesh.build.type, mesh.build, range.count,
                                         mesh.handle, mesh.storage, scratchSize);
+            if(!i) compactSourceBytes_=asStorageBytes_;
         }
         blasBytes_=asStorageBytes_;
         if(!sampling_.studioClusters) prepareStudioCache(vertices);
         if(streamJob.valid()) streamJob.get();
-        if(sampling_.roomCompact && (meshes_.size()!=1 || plan.instances.size()!=1))
+        if(sampling_.roomCompact && !strandPair && (meshes_.size()!=1 || plan.instances.size()!=1))
             throw std::runtime_error("compact room requires one BLAS and instance");
         std::vector<VkAccelerationStructureInstanceKHR> instances(plan.instances.size());
         for (size_t i = 0; i < instances.size(); ++i) {
@@ -3124,7 +3132,7 @@ private:
     VkDeviceSize vertexBufferBytes_ = 0;
     VkQueryPool compactPool_{};
 #include "vk_studio_blas.inl"
-    VkDeviceSize blasBytes_=0;
+    VkDeviceSize blasBytes_=0, compactSourceBytes_=0;
     static constexpr VkDeviceSize smBytes=257*16;
     VkDeviceSize smOffset_=0;
     Buffer smReport_,layerReport_;
@@ -4547,6 +4555,7 @@ int main(int argc, char** argv) {
             if(std::getenv("RT_STUDIO_NATIVE")) sampling.pathOptions|=2048u;
             else if(std::getenv("RT_STUDIO_TUBES")) sampling.pathOptions|=1024u;
             sampling.studio=wave_studio::read(argv[1]);
+            if(std::getenv("RT_STUDIO_TIMING")) std::cerr<<"studio_sources="<<unsigned(sampling.studio[0])<<" aperture="<<sampling.studio[1]<<" focus="<<sampling.studio[2]<<"\n";
         } else if (option=="--path-stream") {
             sampling.pathWave=true; sampling.pathOptions|=258u;
         } else if (option=="--path-guide") {
