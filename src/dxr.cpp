@@ -1740,9 +1740,13 @@ int main(int argc,char** argv) {
             while(hairBase && scene.materials[quads[hairBase-1].material].strand) --hairBase;
             if(!hairBase || hairBase>=0xffffffu || hairBase==quads.size())
                 throw std::runtime_error("expected native hair suffix");
+            if(wave_studio::fiberForest()) wave_studio::splitFibers(quads.begin()+hairBase,quads.end(),
+                [](const GQuad& f,int k){return double(f.p[k])+.5*f.v[k];});
+            const bool cachedAxis=wave_studio::fastFiber();
             const bool cacheRadius=std::getenv("RT_STUDIO_FIBER")!=nullptr;
             for(size_t i=hairBase;i<quads.size();++i) {
                 auto& q=quads[i];
+                if(cachedAxis) q.nU[0]=wave_studio::fiberAxis(q.v,q.n0);
                 if(cacheRadius) q.uv0[0]=wave_studio::fiberRadius2(q.u);
                 auto b=rt::fiberBounds(q.p,q.u,q.v);
                 hairBounds.push_back({b[0],b[1],b[2],b[3],b[4],b[5]});
@@ -2525,8 +2529,14 @@ int main(int argc,char** argv) {
             hg.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE | D3D12_RAYTRACING_GEOMETRY_FLAG_NO_DUPLICATE_ANYHIT_INVOCATION;
             hg.AABBs.AABBCount=hairBounds.size();
             hg.AABBs.AABBs={hb->GetGPUVirtualAddress(),sizeof(hairBounds[0])};
-            addInstance(blas(hg),hairBase);
-            if(wave_studio::diagnostic("hair")) instances.back().InstanceMask=0;
+            const UINT batch=wave_studio::fiberForest()?wave_studio::fiberLeaf:UINT(hairBounds.size());
+            for(UINT j=0;j<hairBounds.size();j+=batch) {
+                hg.AABBs.AABBCount=std::min(batch,UINT(hairBounds.size())-j);
+                hg.AABBs.AABBs.StartAddress=hb->GetGPUVirtualAddress()+j*sizeof(hairBounds[0]);
+                addInstance(blas(hg),hairBase+j);
+                if(wave_studio::diagnostic("hair")) instances.back().InstanceMask=0;
+            }
+            std::cerr<<"fiber_blas="<<(hairBounds.size()+batch-1)/batch<<"\n";
             std::cerr<<"studio_aabbs="<<hairBounds.size()<<"\n";
         }
         if(!spheres.empty()) {
@@ -2888,7 +2898,7 @@ int main(int argc,char** argv) {
         }
         const bool primaryOnly=localStudy.route==11 || localStudy.route==12 || localStudy.route==18;
         if(pathWave) shader=loadComputeBinary(pathPrefix+(laneMode==5 ? "" : lanePrefix)+
-            ((primaryOnly || localStudy.tiledRays()) ? "d"+std::to_string(localStudy.route) : std::string(preFiber?"h0":"0")));
+            ((primaryOnly || localStudy.tiledRays() || localStudy.route==32 || localStudy.route==33) ? "d"+std::to_string(localStudy.route) : std::string(preFiber?"h0":"0")));
         pso::Entry cacheEntry;
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
@@ -3004,7 +3014,7 @@ int main(int argc,char** argv) {
             if(j==1 && localStudy.rows!=8) key="s"+std::to_string(localStudy.rows);
             if(localStudy.route>=19) {
                 if(j==1) key="a"+std::to_string(localStudy.route);
-                else if(localStudy.route==21 || localStudy.route==22 || localStudy.route==24 || localStudy.route==27 || localStudy.route==28) key="1";
+                else if(localStudy.route==21 || localStudy.route==22 || localStudy.route==24 || localStudy.route==27 || localStudy.route==28 || localStudy.route==30 || localStudy.route==34) key="1";
             }
             auto code=loadComputeBinary(pathPrefix+(j==0 ? lanePrefix : "")+key);
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};

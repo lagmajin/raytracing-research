@@ -2370,8 +2370,15 @@ private:
                 throw std::runtime_error("expected native strand suffix");
             uint32_t count=uint32_t(triangleInfo.size())-split;
             plan.meshes.front().count=split;
-            plan.meshes.push_back({split,count});
-            plan.instances.push_back({split,1,{}});
+            if(wave_studio::fiberForest()) wave_studio::splitFibers(triangleInfo.begin()+split,triangleInfo.end(),
+                [](const GpuTriangleInfo& f,int k){return .5*(double(f.a[k])+f.c[k]);});
+            const uint32_t batch=wave_studio::fiberForest()?wave_studio::fiberLeaf:count;
+            for(uint32_t j=0;j<count;j+=batch) {
+                plan.instances.push_back({split+j,uint32_t(plan.meshes.size()),{}});
+                plan.meshes.push_back({split+j,std::min(batch,count-j)});
+            }
+            std::cerr<<"fiber_blas="<<(plan.meshes.size()-1)<<"\n";
+            const bool cachedAxis=wave_studio::fastFiber();
             fiberBoxes_=makeBuffer(physical_,device_,count*sizeof(VkAabbPositionsKHR),
                 VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true,true);
@@ -2380,6 +2387,7 @@ private:
                 auto& q=triangleInfo[split+j];
                 float u[3],v[3];
                 for(int k=0;k<3;++k) {u[k]=q.b[k]-q.a[k]; v[k]=q.c[k]-q.a[k];}
+                if(cachedAxis) q.normal[3]=wave_studio::fiberAxis(v,q.normal);
                 if(sampling_.preFiber) q.normal[0]=wave_studio::fiberRadius2(u);
                 auto b=rt::fiberBounds(q.a,u,v);
                 boxes[j]={b[0],b[1],b[2],b[3],b[4],b[5]};
@@ -2461,8 +2469,9 @@ private:
         if (plan.instances.size() > asProperties.maxInstanceCount)
             throw std::runtime_error("instance count exceeds device limit");
         // Only instance zero needs a new address after compacting the triangle BLAS.
-        const bool strandPair=(sampling_.pathOptions&2048u) && plan.meshes.size()==2 &&
-            plan.instances.size()==2 && plan.instances[0].mesh==0 && plan.instances[1].mesh==1;
+        const bool strandPair=(sampling_.pathOptions&2048u) && plan.meshes.size()>=2 &&
+            plan.instances.size()==plan.meshes.size() && plan.instances[0].mesh==0 &&
+            std::none_of(plan.instances.begin()+1,plan.instances.end(),[](const auto& inst){return inst.mesh==0;});
         if(std::getenv("RT_AS_PACK") && sampling_.pathWave && !sampling_.transfer && !sampling_.interactive &&
            !sampling_.studioClusters && !sampling_.roomLean && !std::getenv("RT_STUDIO_CACHE") &&
            (strandPair || (plan.meshes.size()==1 && plan.instances.size()==1))) sampling_.roomCompact=true;
@@ -2488,12 +2497,12 @@ private:
                 geometry.indexType=VK_INDEX_TYPE_UINT32;
                 geometry.indexData.deviceAddress=bufferAddress(spatialIndices_.buffer)+VkDeviceSize(range.first)*12;
             }
-            if((sampling_.pathOptions&2048u) && i==1) {
+            if((sampling_.pathOptions&2048u) && i>=1) {
                 mesh.geometry.geometryType=VK_GEOMETRY_TYPE_AABBS_KHR;
                 mesh.geometry.flags|=VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
                 auto& aabb=mesh.geometry.geometry.aabbs;
                 aabb={VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR};
-                aabb.data.deviceAddress=bufferAddress(fiberBoxes_.buffer);
+                aabb.data.deviceAddress=bufferAddress(fiberBoxes_.buffer)+VkDeviceSize(range.first-plan.meshes.front().count)*sizeof(VkAabbPositionsKHR);
                 aabb.stride=sizeof(VkAabbPositionsKHR);
                 builtTriangles-=range.count;
             }
@@ -2937,7 +2946,7 @@ private:
         VkSpecializationInfo spec{fixedBeauty ? (radius ? 9u : 8u) : 4u,entries,sizeof(data),data};
         if(sampling_.specializeScene) stage.pSpecializationInfo=&spec;
         const bool primaryOnly=sampling_.localStudy.route==11 || sampling_.localStudy.route==12 || sampling_.localStudy.route==18;
-        const bool primaryRoute=primaryOnly || sampling_.localStudy.tiledRays();
+        const bool primaryRoute=primaryOnly || sampling_.localStudy.tiledRays() || sampling_.localStudy.route==32 || sampling_.localStudy.route==33;
         const VkSpecializationMapEntry primaryEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{primaryRoute?88u:85u,16,4}};
         uint32_t primaryValues[]={data[0],data[1],data[2],data[3],primaryRoute?sampling_.localStudy.route:1u};
         VkSpecializationInfo primaryInfo{5,primaryEntries,sizeof(primaryValues),primaryValues};

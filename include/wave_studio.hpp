@@ -12,17 +12,46 @@
 #include <vector>
 
 namespace wave_studio {
+// Partition only the native strand suffix. Keep each leaf contiguous so a
+// TLAS custom index plus the local primitive ID addresses its shading data.
+constexpr unsigned fiberLeaf=4096;
+inline bool fiberForest(){return std::getenv("RT_FIBER_FOREST")!=nullptr;}
+inline bool fastFiber(){
+    const char* m=std::getenv("RT_STUDIO_LOCAL");
+    return m && (std::string(m)=="axis" || std::string(m)=="axis-stable");
+}
+template<class It,class Center>
+void splitFibers(It first,It last,Center center) {
+    if(last-first<=fiberLeaf) return;
+    double widest=-1;
+    int axis=0;
+    for(int k=0;k<3;++k) {
+        auto ends=std::minmax_element(first,last,[&](const auto& a,const auto& b){return center(a,k)<center(b,k);});
+        double extent=center(*ends.second,k)-center(*ends.first,k);
+        if(extent>widest) {widest=extent; axis=k;}
+    }
+    auto mid=first+((last-first+fiberLeaf-1)/fiberLeaf/2)*fiberLeaf;
+    std::nth_element(first,mid,last,[&](const auto& a,const auto& b){return center(a,axis)<center(b,axis);});
+    splitFibers(first,mid,center);
+    splitFibers(mid,last,center);
+}
+inline float fiberAxis(const float* v,float* out) {
+    float len=std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
+    for(int k=0;k<3;++k) out[k]=len<1e-7f ? 0.f : v[k]/len;
+    return len;
+}
 struct LocalStudy {
     unsigned route=0,rows=8;
     bool tiledRays() const { return route==14 || route==15; }
     unsigned mask=0;
-    bool sharedHair() const { return route==25 || route==26 || route==29; }
+    bool sharedHair() const { return route==25 || route==26 || route==29 || (route>=31 && route<=33); }
     void hairProfile(bool quality,unsigned shadowRows,unsigned& planes,bool externalOwners) {
         if(route<19) return;
         if(!quality || planes!=1) throw std::runtime_error("Fiber profiles require quality glass and indirect history");
         rows=shadowRows;
         // DXR keeps owners in a separate uint UAV. Vulkan appends one uvec4 plane.
-        if(sharedHair()) planes+=externalOwners ? 3u : 4u;
+        if(route==32 || route==33) planes=6;
+        else if(sharedHair()) planes+=externalOwners ? 3u : 4u;
         if(route==19 || route==20) planes+=route==19 ? 2u : 3u;
     }
     bool fused(unsigned bounce) const { return bounce<32 && ((mask>>bounce)&1u); }
@@ -78,6 +107,11 @@ struct LocalStudy {
         else if(name=="pixel") route=27;
         else if(name=="stable") route=28;
         else if(name=="bundle-stable") route=29;
+        else if(name=="axis") route=30;
+        else if(name=="direct-cell") route=31;
+        else if(name=="bundle-count") route=32;
+        else if(name=="cell-count") route=33;
+        else if(name=="axis-stable") route=34;
         else if(name=="32") rows=4;
         else if(name=="128") rows=16;
         else if(name!="64") throw std::runtime_error("Invalid RT_STUDIO_LOCAL");

@@ -920,10 +920,10 @@ bool wfTubeTrace(V o,V d,float limit,out F hit,out F attr,out uint bin) {
     return found;
 }
 // Native AABB records encode center, perpendicular radius and segment.
-float wfFiberRoot(V o,V d,V base,V u,V v,float limit,float storedRadius2) {
-    float len=length(v);
+float wfFiberRoot(V o,V d,V base,V u,V v,float limit,float storedRadius2,V storedAxis,float storedLength) {
+    float len=(WF_ROUTE==30 || WF_ROUTE==34) ? storedLength : length(v);
     if(len<1e-7) return -1.0;
-    V axis=v/len;
+    V axis=(WF_ROUTE==30 || WF_ROUTE==34) ? storedAxis : v/len;
     float nearT=dot(base-o,d)/dot(d,d);
     V q=(o+nearT*d)-base;
     V dir=d-axis*dot(axis,d),radial=q-axis*dot(axis,q);
@@ -975,10 +975,10 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
 #endif
         if(query.CandidateType()==CANDIDATE_PROCEDURAL_PRIMITIVE) {
             Quad f=quads[query.CandidateInstanceID()+query.CandidatePrimitiveIndex()];
-            float depthT=wfFiberRoot(o,d,f.p,f.u,f.v,limit,f.uv0.x);
+            float depthT=wfFiberRoot(o,d,f.p,f.u,f.v,limit,f.uv0.x,f.n0,f.nU.x);
             if(depthT>0.0) {
                 if(shadow) {
-                    if(WF_ROUTE==20 || WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29 || (wfResearch()&16384u)!=0u) {
+                    if(WF_ROUTE==20 || WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29 || (WF_ROUTE>=31 && WF_ROUTE<=33) || (wfResearch()&16384u)!=0u) {
                         h.w=h.w==0.0 ? depthT : min(h.w,depthT);
                         a.w=max(a.w,depthT);
                     }
@@ -1031,10 +1031,10 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,float threshold,out 
 #endif
         if(rayQueryGetIntersectionTypeEXT(query,false)==gl_RayQueryCandidateIntersectionAABBEXT) {
             TriangleData f=triangles[rayQueryGetIntersectionInstanceCustomIndexEXT(query,false)+RT_PRIMITIVE(query,false)];
-            float depthT=wfFiberRoot(o,d,f.a.xyz,f.b.xyz-f.a.xyz,f.c.xyz-f.a.xyz,limit,f.normal.x);
+            float depthT=wfFiberRoot(o,d,f.a.xyz,f.b.xyz-f.a.xyz,f.c.xyz-f.a.xyz,limit,f.normal.x,f.normal.xyz,f.normal.w);
             if(depthT>0.0) {
                 if(shadow) {
-                    if(WF_ROUTE==20 || WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29 || (wfResearch()&16384u)!=0u) {
+                    if(WF_ROUTE==20 || WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29 || (WF_ROUTE>=31 && WF_ROUTE<=33) || (wfResearch()&16384u)!=0u) {
                         h.w=h.w==0.0 ? depthT : min(h.w,depthT);
                         a.w=max(a.w,depthT);
                     }
@@ -1551,6 +1551,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(live) i=wfIndex(6u*size+i,3u);
     } else if(adaptive && phase==0u && step==0u) {
         if(sampleNo>samples) {
+            if(WF_ROUTE==32 || WF_ROUTE==33) {
+                if(live) wfStore(i,wfLoad(wfHistory(size,i)+5u*size));
+                return;
+            }
 #ifdef WF_REUSE_COUNTS
             if(live) wfStore(i,wfLoad(reuseCounter(size,i)));
             return;
@@ -1635,8 +1639,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     // Clear ownership in the preceding shade dispatch, before queue remapping.
     if((WF_ROUTE==19 || WF_ROUTE==20) && phase==1u && bounce==0u && sampleNo==0u && live)
         wfStore(wfHistory(size,i)+size,F(0,0,0,0));
-    if((WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29) && phase==1u && bounce==0u && live)
+    if((WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29 || (WF_ROUTE>=31 && WF_ROUTE<=33)) && phase==1u && bounce==0u && live)
         fiberReset(size,i);
+    if((WF_ROUTE==32 || WF_ROUTE==33) && phase==1u && bounce==0u && sampleNo==0u && live && studioFrame()==0u)
+        wfStore(wfHistory(size,i)+5u*size,F(0,0,0,0));
     sampleNo+=studioFrame()*samples;
 #ifdef WF_DI_RETRY
     // Keep physical dispatch headers separate from logical frame time.
@@ -2054,7 +2060,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
-                if(WF_ROUTE>=19 && WF_ROUTE<=29) {
+                if(WF_ROUTE>=19 && WF_ROUTE<=34) {
                     F flux=wfLoad(weightSlot+i);
                     V tr=V(1,1,1);
                     bool reused=false;
@@ -2078,9 +2084,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             }
                         }
                     }
-                    bool sharedHair=WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29;
+                    bool sharedHair=WF_ROUTE==25 || WF_ROUTE==26 || WF_ROUTE==29 || (WF_ROUTE>=31 && WF_ROUTE<=33);
+                    bool directCell=WF_ROUTE==31 || WF_ROUTE==33;
                     if(sharedHair && bounce>0u) {
-                        for(uint level=0u;level<(WF_ROUTE==25 ? 1u : 2u);++level) {
+                        float probes=0.0;
+                        for(uint level=directCell ? 1u : 0u;level<(WF_ROUTE==25 ? 1u : 2u);++level) {
+                            probes+=1.0;
                             uint owner=fiberOwner(size,fiberCell(emitter,direction,size,level),level);
                             if(owner==0u) continue;
                             uint entry=wfHistory(size,owner-1u)+size;
@@ -2099,20 +2108,22 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             reused=true;
                             break;
                         }
+                        if(WF_ROUTE==32 || WF_ROUTE==33)
+                            wfAcc(wfHistory(size,i)+5u*size,V(1.0,probes,reused ? 1.0 : 0.0));
                     }
                     if(!reused) {
                         F nearHit,farHit; uint slot;
                         float commonT=(wfFlags()&4096u)!=0u ? .909*wfLoad(studioBase+1023u).y : 0.0;
                         // T=exp(-tau). Only stop for a known contractive achromatic medium.
                         float cutoff=WF_ROUTE==21 || WF_ROUTE==23 ? 1.0/65536.0 : WF_ROUTE==22 ? 1.0/1024.0 : -1.0;
-                        if(WF_ROUTE>=27) {
+                        if(WF_ROUTE==27 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34) {
                             // Budget per channel of the pre-filter sample. wfAdd receives
                             // normalized energy; Welford multiplies by samples at retirement.
                             V energy=abs(flux.xyz);
                             float peak=max(energy.x,max(energy.y,energy.z));
                             cutoff=min(.001,1e-6/(max(peak,1e-20)*float(samples)*float(wfDepth())));
                         }
-                        if(WF_ROUTE==24 || WF_ROUTE>=28) {
+                        if(WF_ROUTE==24 || WF_ROUTE==28 || WF_ROUTE==29 || WF_ROUTE==34) {
                             // Limit the omitted addend to < 1/4 ULP of both FP32 sums.
                             // A zero channel forces traversal down to zero transmittance.
                             V budget=abs(wfLoad(i).xyz);
@@ -2141,7 +2152,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             wfStore(row,F(emitter,o.w));
                             wfStore(row+size,F(direction,tr.x));
                             wfStore(row+2u*size,F(o.w-farHit.w,o.w-nearHit.w,density,0));
-                            fiberPublish(size,fiberCell(emitter,direction,size,0u),0u,i);
+                            if(!directCell) fiberPublish(size,fiberCell(emitter,direction,size,0u),0u,i);
                             if(WF_ROUTE!=25) fiberPublish(size,fiberCell(emitter,direction,size,1u),1u,i);
                         }
                         if((WF_ROUTE==19 || WF_ROUTE==20) && tr.x<1.0 && tr.x==tr.y && tr.x==tr.z) {
