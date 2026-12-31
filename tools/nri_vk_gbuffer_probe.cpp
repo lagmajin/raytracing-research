@@ -1070,6 +1070,18 @@ public:
                                             &frames_[active_].descriptors,0,nullptr);
                 }
                 if(studioPool_ && sequence_.count>1) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,frame);
+                if(sequence_.repeatStatic && frame) {
+                    VkMemoryBarrier reset{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                    reset.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+                    reset.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+                    vkCmdPipelineBarrier(command,traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&reset,0,nullptr,0,nullptr);
+                    std::vector<uint32_t> args(4*steps*sampling_.samples);
+                    for(size_t j=0;j<args.size();j+=4) args[j+2]=args[j+3]=1;
+                    vkCmdUpdateBuffer(command,visibility_.buffer,headers,args.size()*4,args.data());
+                    vkCmdFillBuffer(command,visibility_.buffer,headers+args.size()*4,4096,0);
+                    std::swap(reset.srcAccessMask,reset.dstAccessMask);
+                    vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&reset,0,nullptr,0,nullptr);
+                }
                 wave_studio::Batches batches;
                 for(uint32_t s=0;s<sampling_.samples;++s) {
                     if(yieldBatch && !sliceFrames && (flow ? flow->boundary() : s==batches.next)) {

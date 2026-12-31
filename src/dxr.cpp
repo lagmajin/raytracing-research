@@ -3424,6 +3424,16 @@ int main(int argc,char** argv) {
                         d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
                     }
                     if(studioSequence.count>1 && sampleQuery) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,frame);
+                    if(studioSequence.repeatStatic && frame) {
+                        // Reset append cursors and indirect arguments, preserving the tree.
+                        auto reset=counterBarrier;
+                        reset.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+                        reset.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_DEST;
+                        d.list->ResourceBarrier(1,&reset);
+                        d.list->CopyBufferRegion(counter.Get(),0,counterInit.Get(),0,32+16*3*spp*depth+1024);
+                        std::swap(reset.Transition.StateBefore,reset.Transition.StateAfter);
+                        d.list->ResourceBarrier(1,&reset);
+                    }
                     wave_studio::Batches batches;
                     const bool paced=(pathFlags&512u) && std::getenv("RT_STUDIO_PACE") && !measures &&
                         batchPasses==1 && !globalPath && !copyQueue && !gpuSum;

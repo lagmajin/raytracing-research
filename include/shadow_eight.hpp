@@ -4,6 +4,8 @@
 #include <cmath>
 #include <string>
 #include <chrono>
+#include <future>
+#include <thread>
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
@@ -33,6 +35,7 @@ struct ShadowCandidates {
     using Clock=std::chrono::steady_clock;
     Clock::time_point first;
     double span=0;
+    unsigned capacity=64;
     bool fused;
     explicit ShadowCandidates(bool cpu=false) {
         auto mode=std::getenv(cpu?"RT_CPU_SHADOW8":"RT_SHADOW8");
@@ -43,7 +46,7 @@ struct ShadowCandidates {
     static bool less(const Face& a,const Face& b){return a.area>b.area;};
     void add(Face a) {
         if(!(a.area>1e-12) || !std::isfinite(a.area)) return;
-        if(faces.size()==64) {
+        if(faces.size()==capacity) {
             if(a.area<=faces.front().area) return;
             std::pop_heap(faces.begin(),faces.end(),less);
             faces.pop_back();
@@ -77,16 +80,65 @@ inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false,ShadowCan
     if(!s.opacityPixels.empty()) return words;
     ShadowCandidates local(cpu);
     bool integrated=collected && collected->fused;
-    if(!integrated) for(unsigned id=0;id<s.primitives.size();++id) local.visit(s,id);
+    const std::string option(mode);
+    const bool mini=option=="mini" || option=="adaptive";
+    const bool pilot=option=="success" || option=="adaptive";
+    const bool automatic=option=="auto_split" || option=="adaptive";
+    if(pilot) local.capacity=128;
+    unsigned workers=mini ? std::clamp(std::thread::hardware_concurrency(),1u,8u) : 1u;
+    if(mini && s.primitives.size()>=4096) {
+        std::vector<std::future<ShadowCandidates>> jobs;
+        for(unsigned i=0;i<workers;++i) jobs.emplace_back(std::async(std::launch::async,[&,i] {
+            ShadowCandidates part(cpu);
+            part.capacity=local.capacity;
+            auto n=s.primitives.size();
+            for(size_t k=n*i/workers;k<n*(i+1)/workers;++k) part.visit(s,unsigned(k));
+            return part;
+        }));
+        for(auto& job:jobs) {
+            auto part=job.get();
+            for(auto& f:part.faces) local.add(f);
+        }
+    } else if(!integrated) for(unsigned id=0;id<s.primitives.size();++id) local.visit(s,id);
     auto& faces=integrated?collected->faces:local.faces;
     std::fprintf(stderr,"loop_span_ms=%.6f ",integrated?collected->span:0.);
     std::fprintf(stderr,"integrated=%d ",int(integrated));
-    if(faces.size()!=64) return words;
+    if(faces.size()<64) return words;
+    // Pilot segments affect ordering only. Never infer visibility at render time.
+    unsigned segments=0,hits=0;
+    if(pilot) {
+        std::stable_sort(faces.begin(),faces.end(),ShadowCandidates::less);
+        std::vector<unsigned> score(faces.size());
+        for(unsigned k=0;k<256 && !s.lights.empty();++k) {
+            const auto& receiver=s.primitives[(uint64_t(k)*s.primitives.size())/256];
+            const auto& emitter=s.primitives[s.lights[k%s.lights.size()]];
+            Vec origin=receiver.center(),d=emitter.center()-origin;
+            if(!(length(d)>1e-6)) continue;
+            ++segments;
+            for(size_t i=0;i<faces.size();++i) {
+                const auto& f=faces[i];
+                Vec h=cross(d,f.v),r=origin-f.p,q=cross(r,f.u);
+                double det=dot(f.u,h);
+                if(std::abs(det)<1e-15) continue;
+                double u=dot(r,h)/det,v=dot(d,q)/det,t=dot(f.v,q)/det;
+                if(u>=0 && v>=0 && u+v<=1 && t>1e-5 && t<1.-1e-5) {
+                    ++score[i]; ++hits;
+                }
+            }
+        }
+        auto pool=faces;
+        std::vector<unsigned> rank;
+        for(unsigned i=0;i<faces.size();++i) rank.push_back(i);
+        std::stable_sort(rank.begin(),rank.end(),[&](unsigned a,unsigned b){return score[a]>score[b];});
+        faces.resize(64);
+        for(unsigned i=0;i<64;++i) faces[i]=pool[rank[i]];
+    }
+    std::fprintf(stderr,"pilot_segments=%u pilot_hits=%u workers_aux=%u ",segments,hits,workers);
     auto layoutStart=std::chrono::steady_clock::now();
     // Duplicate only bounds. Keep the original witness for both halves.
     Face original[8];
     unsigned splits=0;
-    if(std::string(mode)=="split" || std::string(mode)=="inline_split") {
+    if(automatic || option=="split" || option=="inline_split") {
         auto waste=[](const Face& f) {
             Vec n=cross(f.u,f.v);
             double box=0;
@@ -97,9 +149,19 @@ inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false,ShadowCan
             }
             return box;
         };
-        std::stable_sort(faces.begin(),faces.end(),ShadowCandidates::less);
-        std::stable_sort(faces.begin(),faces.begin()+56,[&](auto& a,auto& b){return waste(a)>waste(b);});
-        for(unsigned i=0;i<8;++i) {
+        if(!pilot) std::stable_sort(faces.begin(),faces.end(),ShadowCandidates::less);
+        unsigned budget=8;
+        if(automatic) {
+            // Preserve high-success ranks. Exchange tail references only when
+            // projected box waste exceeds the displaced triangle area.
+            std::vector<double> savings;
+            for(unsigned i=0;i<56;++i) savings.push_back(waste(faces[i]));
+            std::sort(savings.rbegin(),savings.rend());
+            budget=0;
+            while(budget<8 && savings[budget]>faces[63-budget].area) ++budget;
+        }
+        std::stable_sort(faces.begin(),faces.begin()+64-budget,[&](auto& a,auto& b){return waste(a)>waste(b);});
+        for(unsigned i=0;i<budget;++i) {
             Face f=faces[i];
             Vec x=f.p,y=f.p+f.u,z=f.p+f.v;
             if(length(z-x)>length(y-x)) std::swap(y,z);
@@ -114,7 +176,7 @@ inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false,ShadowCan
     }
     std::fprintf(stderr,"splits=%u ",splits);
     unsigned rebins=0;
-    if(mode[0]=='m'||mode[0]=='p') {
+    if(option=="morton"||option=="ploc") {
         // Re-encode only equal Morton runs in their own coordinate domain.
         struct Key { unsigned code; Face face; };
         Key keys[64];
@@ -245,7 +307,8 @@ inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false,ShadowCan
         const auto& f=faces[i].area<0 ? original[unsigned(-faces[i].area)-1] : faces[i];
         put(b,float(f.p[j])); put(b+3,float(f.u[j])); put(b+6,float(f.v[j]));
     }
-    for(unsigned node=0;node<9;node++) for(unsigned j=0;j<3;j++) {
+    auto buildMini=[&](unsigned node) {
+    for(unsigned j=0;j<3;j++) {
         float low[8],high[8],lo=INFINITY,hi=-INFINITY;
         for(unsigned c=0;c<8;c++) {
             low[c]=INFINITY; high[c]=-INFINITY;
@@ -270,6 +333,15 @@ inline std::vector<uint32_t> shadowEight(const Scene& s,bool cpu=false,ShadowCan
             words[b+12+j*2+c/4]|=z<<(8*(c%4));
         }
     }
+    };
+    if(mini) {
+        std::vector<std::future<void>> jobs;
+        for(unsigned i=0;i<workers;++i) jobs.emplace_back(std::async(std::launch::async,[&,i] {
+            for(unsigned node=1+i;node<=8;node+=workers) buildMini(node);
+        }));
+        for(auto& job:jobs) job.get();
+        buildMini(0);
+    } else for(unsigned node=0;node<=8;++node) buildMini(node);
     words[0]=dobb?49:stride;
     std::fprintf(stderr,"shadow8_moves=%u rotated=%u ",moves,rotated);
     std::fprintf(stderr,"shadow8_bytes=%zu build_ms=%.4f\n",words.size()*4,

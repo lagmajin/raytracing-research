@@ -636,6 +636,7 @@
       "branch": "master",
       "commit": "cee974a7c2b7d281c00165ecfc530f3dde4405e6",
       "topics": [
+        "kernels/bvh/bvh_traverser1.h any-hit mask iteration",
         "kernels/builders/primrefgen_presplit.h pre-split prioritization",
         "hybrid packet-to-single BVH traversal",
         "active-lane threshold and coherent hint"

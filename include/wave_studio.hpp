@@ -230,7 +230,7 @@ inline unsigned scratch(unsigned f) {
 // represented exactly by the Vulkan float push constant (at most 24 bits).
 struct Sequence {
     unsigned count=1, tag=0, planes=0;
-    bool sparseGI=false;
+    bool sparseGI=false, repeatStatic=false;
     uint64_t sparseBytes(uint64_t pixels) const {
         return sparseGI ? ((pixels+63)/64)*17*16 : 0;
     }
@@ -244,6 +244,12 @@ struct Sequence {
             if(mode=="thin" || mode=="thin-counts") planes=mode=="thin" ? 1u : 2u;
             if(mode=="reuse" || mode=="reuse-counts") planes=3;
             if(mode=="counts" || mode=="reuse-counts") ++planes;
+            return;
+        }
+        if(flags==2u && std::getenv("RT_GRID_WAVE") && std::getenv("RT_AUX_REPEAT")) {
+            // Replay identical global samples, without encoding Studio history bits.
+            count=6;
+            repeatStatic=true;
             return;
         }
         if((flags&2354u)!=2064u) return;
@@ -357,7 +363,7 @@ struct Sequence {
     unsigned resolvePasses(unsigned frame) const {
         return finalOnly && frame+1<count ? 1u : 2u;
     }
-    unsigned word(unsigned frame) const { return tag|(frame<<8); }
+    unsigned word(unsigned frame) const { return repeatStatic ? 0u : tag|(frame<<8); }
 };
 inline void saveLayers(const char* path,const void* pixels,uint64_t length) {
     std::ofstream file(std::string(path)+".layers",std::ios::binary);

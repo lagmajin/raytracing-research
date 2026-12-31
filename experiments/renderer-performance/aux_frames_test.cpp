@@ -78,6 +78,35 @@ int main() {
         }
         assert(unique==(std::string(mode)=="inline"?64:56));
     }
+    auto buildMode=[&](const char* mode) {
+#ifdef _WIN32
+        _putenv_s("RT_CPU_SHADOW8",mode);
+#else
+        setenv("RT_CPU_SHADOW8",mode,1);
+#endif
+        return shadowEight(scene,true);
+    };
+    auto distinct=[&](auto words) {
+        std::vector<bool> mask(scene.primitives.size());
+        for(unsigned i=0;i<64;++i) mask.at(words.at(1009+i))=true;
+        return std::count(mask.begin(),mask.end(),true);
+    };
+    auto saved=scene.primitives;
+    for(auto& f:scene.primitives) { f.u={1,0,0}; f.v={0,1,0}; }
+    assert(distinct(buildMode("auto_split"))==64);
+    for(unsigned i=0;i<3;++i) {
+        scene.primitives[i].u={10,10,0};
+        scene.primitives[i].v={0,0,1};
+    }
+    assert(distinct(buildMode("auto_split"))==61);
+    scene.primitives.resize(4096,scene.primitives.back());
+    auto parallel=buildMode("mini");
+    assert(distinct(parallel)==64 && parallel==buildMode("mini"));
+    scene.lights={0};
+    auto adaptive=buildMode("adaptive");
+    assert(distinct(adaptive)>=56 && adaptive==buildMode("adaptive"));
+    scene.lights.clear();
+    scene.primitives=saved;
     // Force two levels of collisions, then exact ties.
     for(int i=0;i<64;++i)
         scene.primitives[i].p={i==63?1.e9:i==62?10000.:double(61-i),0,0};
