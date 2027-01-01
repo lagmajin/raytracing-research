@@ -244,6 +244,7 @@ with ExitStack() as stack:
         maps={}
         mappings={}
         offset=0
+        normal_offset=0
     from blender_view import film_gate
     width,height,fov=film_gate(s,args.film_size or (None if args.studio else (1920,1080)))
     print('size',width,height,file=out)
@@ -355,6 +356,11 @@ with ExitStack() as stack:
             continue
         matrix=inst.matrix_world.copy()
         verts=[matrix@v.co for v in mesh.vertices]
+        if args.studio:
+            normal_ids={}  # Scope deduplication to one transformed instance.
+            normal_matrix=matrix.to_3x3().inverted_safe().transposed()
+            corner_normals=getattr(mesh,'corner_normals',None)
+            custom_normals=mesh.has_custom_normals
         if args.classroom and verts and obj.material_slots:
             name=obj.material_slots[0].name
             if args.pane and name=='dayLight_portal' and obj.name=='windows':
@@ -639,12 +645,28 @@ with ExitStack() as stack:
             if u.cross(v).length<1e-10:
                 continue
             name=slots[tri.material_index] if tri.material_index<len(slots) else 'fallback'
-            if (args.classroom or args.nodes) and name.startswith('map'):
+            mapped=name.startswith('map')
+            smooth=args.studio and (tri.use_smooth or custom_normals)
+            if (args.classroom or args.nodes) and (mapped or smooth):
                 print('usemtl',name,file=geometry)
                 track=emission_guides and name in emission_guides.maps
+                if smooth: normal_refs=[]
                 if track: corners=[]
                 for pt,index in zip((a,b,c),tri.loops):
-                    uv=mesh.uv_layers.active.data[index].uv
+                    uv=mesh.uv_layers.active.data[index].uv if mapped else Vector((0,0))
+                    if smooth:
+                        vindex=mesh.loops[index].vertex_index
+                        normal=corner_normals[index].vector if corner_normals else mesh.vertices[vindex].normal
+                        ns=normal_matrix@normal
+                        if ns.length_squared<1e-20:
+                            ns=u.cross(v)
+                        # Keep split normals distinct even at a shared position.
+                        key_normal=tuple(ns.normalized())
+                        if key_normal not in normal_ids:
+                            normal_offset+=1
+                            normal_ids[key_normal]=normal_offset
+                            print('vn',xyz(key_normal),file=geometry)
+                        normal_refs.append(normal_ids[key_normal])
                     if mappings.get(name):
                         options=mappings[name]
                         uv=options[pattern%len(options)]@Vector((uv.x,uv.y,0))
@@ -652,7 +674,10 @@ with ExitStack() as stack:
                     print('vt',uv.x,1-uv.y,file=geometry)
                     if track: corners.append(uv)
                 if track: emission_guides.triangle(name,(a,b,c),corners)
-                print('f',*(f'{j}/{j}' for j in range(offset+1,offset+4)),file=geometry)
+                if smooth:
+                    print('f',*(f'{offset+i}/{offset+i}/{idx}' for i,idx in enumerate(normal_refs,1)),file=geometry)
+                else:
+                    print('f',*(f'{j}/{j}' for j in range(offset+1,offset+4)),file=geometry)
                 offset+=3
             else:
                 print('triangle',name,xyz(a),xyz(u),xyz(v),file=out)

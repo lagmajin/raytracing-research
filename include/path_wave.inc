@@ -3173,6 +3173,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #if WF_LANES==4
             matVisits=float2(1,WaveGetLaneIndex()==wfLeader(WaveMatch(bits(attr.z))) ? 1 : 0);
 #endif
+            V geometric=n;
             V tint=wfSurface(attr,d.xyz,n,axis,finish,rough,kind,ior,glow,skin,metal,transmission);
 #ifndef WF_EMISSION_NO_HISTORY
             if(studio && bounce==1u && wfResearch()==0u)
@@ -3242,6 +3243,15 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             }
             // Choose one lobe with its mixture weight, preserving partial metallic maps.
             V offsetNormal=n;
+            if(studio && kind==0u && finish!=4u && bits(attr.w)!=0xffffffffu) {
+#ifdef WF_DX
+                Quad faceGeom=quads[bits(attr.w)];
+                geometric=normalize(cross(faceGeom.u,faceGeom.v));
+                if(dot(geometric,d.xyz)>0.0) geometric=-geometric;
+                if(!(dot(n,geometric)>0.0)) n=geometric;
+#endif
+                offsetNormal=geometric;
+            }
             float dielectricWeight=1.0, interfaceF=0.0;
             V baseTint=tint;
             if(finish==6u) {
@@ -3975,7 +3985,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 live=wfRand(rr)<survival;
                                 energy/=survival;
                             }
-                            if(ignoreShadow) {
+                            // Very narrow Beckmann lobes often round to zero.
+                            // Test the computed RGB, without a radiance threshold.
+                            if(finish==6u && energy.x==0.0 && energy.y==0.0 && energy.z==0.0) {
+                                if(!fusedShadow) wfStore(4u*size+i,F(0,0,0,0));
+                                live=false;
+                            } else if(ignoreShadow) {
                                 if(!fusedShadow) wfStore(4u*size+i,F(0,0,0,0));
                                 if(live) {
                                     energy=wfLimitStudio(energy,studioBase,studio,bounce,wfNorm,true);
@@ -4394,7 +4409,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 // Preserve local emission and next event estimation at the limit.
                 // A perturbed diffuse normal cannot send reflection through
                 // the opposite side of the original surface.
-                if(studio && kind==0u && finish==0u && skin==0.0 && dot(nextDir,offsetNormal)<=0.0)
+                if(studio && kind==0u && finish!=4u && skin==0.0 && dot(nextDir,offsetNormal)<=0.0)
                     beta=V(0,0,0);
                 if(diffuseLimit>=0.0 && kind==0u && finish==0u) diffuseDepth+=1.0;
                 if(!last && max(beta.x,max(beta.y,beta.z))>0.0) {

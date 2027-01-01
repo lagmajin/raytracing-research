@@ -129,7 +129,7 @@ vec3 glassNormal(vec3 n,vec3 e1,vec3 e2,vec2 du,vec2 dv,vec2 xy) {
     return normalize(n*sqrt(max(1e-6,1.0-dot(xy,xy)))+t*xy.x+b*xy.y);
 }
 #endif
-vec3 wfSurface(vec4 a,vec3 ray,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin,out float metal,out vec3 transmission) {
+vec3 wfSurface(vec4 a,vec3 ray,inout vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin,out float metal,out vec3 transmission) {
     glow=vec3(0); skin=0.; metal=-1.0; transmission=vec3(0);
 #ifdef WF_PARTITION
     // Partition only currently shading lanes. UV and geometry remain per hit.
@@ -176,7 +176,7 @@ vec3 wfSurface(vec4 a,vec3 ray,vec3 ng,out vec3 axis,out uint finish,out float r
     }
 #if defined(WF_NTC) || defined(WF_RGB8)
     // studioTex returns white for an absent texture; no UV fetch needed.
-    if(WF_FLAT_MATERIAL && m.textureWidth==0u) {
+    if(WF_FLAT_MATERIAL && m.textureWidth==0u && kind!=0u) {
         if(kind==2u) rough=0.0;
         return m.diffuse.rgb;
     }
@@ -184,6 +184,10 @@ vec3 wfSurface(vec4 a,vec3 ray,vec3 ng,out vec3 axis,out uint finish,out float r
     vec3 n;
     vec2 uv;
     triangleAttributes(floatBitsToUint(a.w),vec3(1.-a.x-a.y,a.xy),n,uv);
+    if(kind==0u) {
+        if(dot(n,ng)<0.0) n=-n;
+        if(dot(n,ray)<0.0 && dot(n,ng)>0.0) ng=n;
+    }
     if(kind==2u) {
         vec3 packedMap=m.textureWidth>0u ? studioTex(m,uv) : vec3(0);
         rough=packedMap.r;

@@ -1131,3 +1131,44 @@ not established by this comparison. Leave Beckmann opt-in. No reliable
 speed win. Blender mapping tests passed. Sub1 d1d2c19a covers unrelated
 numerics and motion bounds, not integrated. Issues #52/#32 and sub1 #22
 unchanged.
+
+## Studio split normals and zero contribution shadows
+
+Same Classroom command as above, including --studio-beckmann and
+--studio-portal-mask. Re-export the Blender scene. Smooth and custom
+normals are written as independent OBJ corner indices, transformed
+by inverse transpose. Flat triangles retain face normals. This routes
+more triangles through OBJ and can change primitive order. The DXR
+native hit code already interpolated normals. Restore the oriented
+triangle plane for opaque ray offsets. Vulkan uses interpolated
+vertex attributes for opaque shading before tangent-space bump.
+Camera glass, fibers, other shader variants and singular transforms
+are outside the validation here. The reflective continuation must
+remain on the geometric front. This does not implement a full
+[shadow terminator model](https://www.yiningkarlli.com/projects/shadowterminator/shadow_terminator_v1_1.pdf).
+No external code copied.
+
+Same RTX 4070 Ti, 1920x1080 at 512 spp and depth 5. Same independent
+Cycles 1024 linear and Cycles 512 Standard OIDN display references.
+No changes to materials, exposure or lights. Compare prior Beckmann
+export to smooth Beckmann using the same new binaries in both sessions.
+
+| Metric before / after | DXR | Vulkan |
+|---|---|---|
+| Linear RMSE | .126179 / .113807 | .126229 / .113801 |
+| Display MAE | 8.309 / 7.562 | 8.320 / 7.569 |
+| Pipe MAE, x1360:1500 y695:738 | 14.064 / 7.272 | 14.068 / 7.302 |
+| Resident median ms, three draws | 5171 / 5051 | 4895 / 4955 |
+
+Paired order ABBAAB with tools/studio_portal_pair.py. Excludes setup,
+OIDN and file output. Ranges overlap. A separate single draw with the
+same smooth scene, before / after skipping exactly zero computed RGB
+Beckmann shadows, took 5398 / 5229 ms DXR and 5060 / 4819 ms Vulkan.
+PFM hashes matched within each API. These isolated observations are
+insufficient for a general speed claim. No epsilon cutoff applied.
+Index sharing reduced OBJ from 211593784 to 155756838 bytes and normal
+rows from 1670142 to 322530 with identical expanded face data. Counts
+are relative to the unshared smooth export, not the old flat scene.
+Run tests/studio_corner_normals.py using standalone bpy to check split
+indices and nonuniform scale. Issue and source refresh unchanged
+(#52/#32, sub1 #22 at d1d2c19a).
