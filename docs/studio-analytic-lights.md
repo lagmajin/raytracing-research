@@ -1090,3 +1090,44 @@ load stability. No speed benefit; kept opt-in. At 128 spp the desk
 difference between diffuse limits two and one rose from .006617 to
 .006624 and .006535 to .006549 vs Cycles .003676. This is a cumulative
 sensitivity test, not a pure bounce AOV. The excess remains unresolved.
+
+## Textured Glossy and optional Beckmann
+
+The Studio exporter recognizes isotropic Glossy fed by active-UV images,
+Mix/Multiply, RGB curves and two-stop linear ramps with positive power.
+Unsupported graphs fall through. Default approximation is GGX. Add
+--studio-beckmann to the masked portal command above to retain authored
+Beckmann on supported maps and bake Bump with quarter-octave world/UV
+scale sharing. Use --studio-glossy-bump for per-mesh derivative bakes.
+Shared slopes assume locally uniform UV scale, losing skew and anisotropy.
+Atlas extra red near .75 with full metallic, zero skin and zero blue glow
+is reserved in clear-shadow shaders. Legacy custom atlases with that exact
+combination can collide. The new lobe uses constant Glossy color, projected
+Beckmann NDF sampling, slope-derived PDF and separable rational Smith
+masking. See [Walter et al.](https://www.cs.cornell.edu/~srm/publications/EGSR07-btdf.html).
+Independent implementation, no imported code. Use roughness squared with
+alpha floor .001 instead of .025. Reuse the sampled exponential tail for
+the outgoing PDF. No such shortcut for arbitrary direct-light directions.
+
+Classroom RTX 4070 Ti 1920x1080, depth five, 512 spp. Same Standard
+color-only CUDA OIDN and saved Cycles references as above. Compare the
+previous textured GGX without Bump to Beckmann with shared Bump. GPU
+times from studio_portal_pair.py with both exports resident and three
+draws each, no startup or output. Not isolated causes.
+
+| Metric GGX / Beckmann | DXR | Vulkan |
+|---|---|---|
+| Median GPU ms | 4895 / 5230 | 4925 / 4897 |
+| Raw RMSE vs Cycles 1024 | .12299 / .12618 | .12298 / .12623 |
+| Standard display MAE vs Cycles 512 | 8.281 / 8.309 | 8.292 / 8.320 |
+| Pipe patch x1360:1500 y695:738 MAE | 11.648 / 14.064 | 11.646 / 14.068 |
+
+Scene PFM payloads were 685 MB for shared GGX without bump, 1549 MB
+for per-mesh GGX bump and 857 MB for grouped Beckmann bump. Disk sizes,
+not resident VRAM. Beckmann without bump alone also worsened the pipe
+patch (13.829/13.831). The smooth-shaded Blender tube exports positions
+and UVs without corner normals. Faceting is a possible remaining error,
+not established by this comparison. Leave Beckmann opt-in. No reliable
+speed win. Blender mapping tests passed. Sub1 d1d2c19a covers unrelated
+numerics and motion bounds, not integrated. Issues #52/#32 and sub1 #22
+unchanged.

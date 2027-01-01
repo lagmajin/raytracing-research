@@ -108,6 +108,41 @@ def check_mix():
         assert not diffuse_gloss_mix(mix,path,8,True)
 
 
+def check_textured_gloss():
+    from blender_studio import glossy_image_map
+    mat = bpy.data.materials.new('bare-surface')
+    mat.use_nodes = True
+    tree = mat.node_tree
+    gloss = tree.nodes.new('ShaderNodeBsdfGlossy')
+    tex = tree.nodes.new('ShaderNodeTexImage')
+    tex.image = bpy.data.images.new('metal', width=8,height=8,float_buffer=True)
+    tex.image.pixels.foreach_set(np.tile(np.array([.2,.4,.6,1],dtype='f'),64))
+    tex.image.update()
+    tree.links.new(tex.outputs['Color'],gloss.inputs['Color'])
+    gloss.inputs['Roughness'].default_value = .17
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp)/'metal.pfm'
+        assert glossy_image_map(gloss,path,8,True,None)
+        with path.open('rb') as fp:
+            for _ in range(3):
+                fp.readline()
+            atlas = np.fromfile(fp,'<f4').reshape(16,16,3)
+        np.testing.assert_allclose(atlas[0,0],[.17,1,0])
+        np.testing.assert_allclose(atlas[8,0],[.2,.4,.6])
+        gloss.distribution = 'BECKMANN'
+        bump = tree.nodes.new('ShaderNodeBump')
+        tree.links.new(tex.outputs['Color'],bump.inputs['Height'])
+        tree.links.new(bump.outputs[0],gloss.inputs['Normal'])
+        assert glossy_image_map(gloss,path,8,True,1.,beckmann=True)
+        with path.open('rb') as fp:
+            for _ in range(3):
+                fp.readline()
+            atlas = np.fromfile(fp,'<f4').reshape(16,16,3)
+        np.testing.assert_allclose(atlas[0,8],[.75,.5,.5])
+        tree.links.new(tex.outputs['Alpha'],gloss.inputs['Color'])
+        assert not glossy_image_map(gloss,path,8,True,None)
+
+
 def check_flat_lamp_metadata():
     from blender_studio import pack_window
     from mathutils import Vector
@@ -209,6 +244,7 @@ if __name__ == '__main__':
     check_flat_lamp_metadata()
     check()
     check_mix()
+    check_textured_gloss()
     check_absorption()
     check_masked_portal()
     check_portal_density()

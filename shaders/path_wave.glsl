@@ -223,7 +223,10 @@ vec3 wfSurface(vec4 a,vec3 ray,vec3 ng,out vec3 axis,out uint finish,out float r
                 transmission.x=extra.b>.5 ? -3.0-clamp((extra.b-.675)/.30,0.0,1.0)
                                            : -1.0-clamp((extra.b-.025)/.30,0.0,1.0);
             } else {
-                transmission.x=extra.r;
+                // Reserved glossy atlas tag, separate from dielectric F0.
+                if(props.g>.999 && abs(extra.r-.75)<.003 && glow.b==0.0)
+                    finish=6u;
+                else transmission.x=extra.r;
 #ifdef WF_STUDIO_TRANSMISSION
                 if(extra.r>=.5 && glow.b>3.99) {
                     transmission.x=max(0.0,extra.r-128.0/255.0);
@@ -246,7 +249,7 @@ vec3 wfSurface(vec4 a,vec3 ray,vec3 ng,out vec3 axis,out uint finish,out float r
             }
         }
 #endif
-        rough=clamp(props.r*props.r,.025,1.0);
+        rough=clamp(props.r*props.r,finish==6u ? .001 : .025,1.0);
         metal=clamp(props.g,0.0,1.0);
         return c;
     }

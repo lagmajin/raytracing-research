@@ -436,7 +436,105 @@ def diffuse_gloss_mix(surface, path, size, box):
     return True
 
 
-def studio_map(material,path,size=512,guides=None,tag=None,transmission=False,box=False):
+def glossy_uv_scale(mesh,slot,verts):
+    """Quantize world length per UV unit to share maps across instances."""
+    world=uv_area=0.
+    uv=mesh.uv_layers.active.data
+    for tri in mesh.loop_triangles:
+        if tri.material_index!=slot:
+            continue
+        a,b,c=(uv[i].uv for i in tri.loops)
+        u,v=b-a,c-a
+        area=abs(u.x*v.y-u.y*v.x)
+        if area>1e-10:
+            p,q,r=(verts[i] for i in tri.vertices)
+            world+=(q-p).cross(r-p).length
+            uv_area+=area
+    if not world or not uv_area:
+        return None
+    return 2.**(round(2*np.log2(world/uv_area))/4)
+
+
+def glossy_image_map(surface,path,size,box,geometry,beckmann=False):
+    """Bake UV-driven isotropic Glossy into the Studio metal atlas."""
+    if surface.mute or not surface.inputs['Color'].is_linked:
+        return False
+    aniso=surface.inputs.get('Anisotropy')
+    if aniso and (aniso.is_linked or aniso.default_value!=0):
+        return False
+    cache={}
+    def rgb(sock):
+        node=source(sock)
+        if not node or node.mute:
+            raise ValueError
+        if node.type in ('TEX_IMAGE','VALTORGB') and sock.links[0].from_socket.name!='Color':
+            raise ValueError
+        if node in cache:
+            return cache[node]
+        if node.type=='TEX_IMAGE' and active_uv(node) and node.projection=='FLAT' and node.extension=='REPEAT':
+            value=image_pixels(node,size,box)
+        elif node.type=='CURVE_RGB' and not node.inputs['Fac'].is_linked:
+            value=apply_rgb_curve(node,rgb(node.inputs['Color']))
+        elif node.type=='MIX' and node.data_type=='RGBA' and node.blend_type in ('MIX','MULTIPLY') and not node.inputs[0].is_linked:
+            a,b=rgb(node.inputs[6]),rgb(node.inputs[7])
+            f=node.inputs[0].default_value
+            value=a+f*((a*b if node.blend_type=='MULTIPLY' else b)-a)
+        elif node.type=='VALTORGB' and node.color_ramp.interpolation=='LINEAR' and len(node.color_ramp.elements)==2:
+            a,b=node.color_ramp.elements
+            t=np.clip((scalar(node.inputs[0])-a.position)/max(1e-8,b.position-a.position),0,1)
+            value=np.array(a.color[:3])+t[...,None]*(np.array(b.color[:3])-a.color[:3])
+        else:
+            raise ValueError
+        cache[node]=value
+        return value
+
+    def scalar(sock):
+        if not sock.is_linked:
+            return sock.default_value
+        node=source(sock)
+        if node and node.type=='MATH' and not node.mute and node.operation=='POWER' and not node.inputs[1].is_linked and node.inputs[1].default_value>0:
+            return np.maximum(0,scalar(node.inputs[0]))**node.inputs[1].default_value
+        return rgb(sock)@np.array([.2126,.7152,.0722],dtype='f')
+
+    try:
+        color=rgb(surface.inputs['Color'])
+        rough=scalar(surface.inputs['Roughness'])
+        bump=source(surface.inputs['Normal'])
+        if bump and geometry:
+            if (bump.mute or bump.type!='BUMP' or bump.inputs['Normal'].is_linked
+                    or any(bump.inputs[k].is_linked for k in ('Distance','Strength'))):
+                return False
+            height=rgb(bump.inputs['Height'])
+            params=(bump.inputs['Strength'].default_value,bump.inputs['Distance'].default_value*(-1 if bump.invert else 1))
+            if isinstance(geometry,float):
+                atlas=np.zeros((2*size,2*size,3),dtype='<f4')
+                atlas[size:,:size]=color
+                z=height@np.array([.2126,.7152,.0722],dtype='f')
+                scale=.5*size*params[1]/geometry
+                grad=np.stack([(np.roll(z,-1,k)-np.roll(z,1,k))*scale for k in (1,0)],axis=-1)
+                # Blend the perturbed unit normal with the base normal.
+                f=np.clip(params[0],0,1)
+                xy=-f*grad
+                nz=(1-f)*np.sqrt(1+(grad*grad).sum(axis=-1))+f
+                atlas[:size,size:,1:]=.5+.5*xy/np.sqrt(nz*nz+(xy*xy).sum(axis=-1))[...,None]
+            else:
+                atlas=bake_detail(color,height,*geometry,None,params)
+        else:
+            atlas=np.zeros((2*size,2*size,3),dtype='<f4')
+            atlas[size:,:size]=color
+    except ValueError:
+        return False
+    atlas[:size,:size,0]=rough
+    atlas[:size,:size,1]=1
+    if beckmann and surface.distribution=='BECKMANN':
+        atlas[:size,size:,0]=.75
+    with path.open('wb') as fp:
+        fp.write(f'PF\n{2*size} {2*size}\n-1.0\n'.encode())
+        atlas.clip(0,1).astype('<f4').tofile(fp)
+    return True
+
+
+def studio_map(material,path,size=512,guides=None,tag=None,transmission=False,box=False,geometry=None,beckmann=False):
     if size not in (512,1024,2048):
         raise ValueError('unsupported Studio tile size')
     def sample(node):
@@ -446,6 +544,8 @@ def studio_map(material,path,size=512,guides=None,tag=None,transmission=False,bo
     output=next((n for n in nodes if n.type=='OUTPUT_MATERIAL' and n.is_active_output
                  and n.target in ('ALL','CYCLES')),None)
     surface=source(output.inputs['Surface']) if output else None
+    if surface and surface.type=='BSDF_GLOSSY':
+        return glossy_image_map(surface,path,size,box,geometry,beckmann)
     if surface and surface.type=='MIX_SHADER' and diffuse_gloss_mix(surface,path,size,box):
         return True
     p=surface if surface and surface.type=='BSDF_PRINCIPLED' else next(

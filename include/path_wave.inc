@@ -1189,9 +1189,28 @@ V wfGloss(V n,V v,float alpha,float a,float b,out float areaRatio) {
     h=h*alpha+n*((1.0-alpha)*dot(n,h));
     return dot(h,h)>1e-20 ? reflect(-v,normalize(h)) : -n;
 }
+// Isotropic Beckmann, sampled in projected normal measure. The
+// Smith rational fit is evaluated as G1(c)/c, including grazing rays.
+float wfBeckmannMask(float c,float alpha) {
+    float s=alpha*sqrt(max(0.0,1.0-c*c));
+    if(c>=1.6*s) return 1.0/max(c,1e-8);
+    return (3.535*s+2.181*c)/max(1e-20,s*s+2.276*c*s+2.577*c*c);
+}
+float wfBeckmannD(V n,V h,float alpha) {
+    float c=dot(n,h);
+    if(c<=0.0) return 0.0;
+    V tangent=h-c*n;
+    float a2=alpha*alpha;
+    return exp(-dot(tangent,tangent)/(a2*c*c))/(3.14159265*a2*c*c*c*c);
+}
 float wfPdf(V n,V v,V l,uint finish,float rough) {
     float nl=sfClamp(dot(n,l));
     if(finish==4u) return abs(dot(n,l))*(dot(n,l)<0.0 ? .3 : .7)/3.14159265;
+    if(finish==6u) {
+        if(nl<=0.0 || dot(v+l,v+l)<1e-16) return 0.0;
+        V h=normalize(v+l);
+        return wfBeckmannD(n,h,rough)*sfClamp(dot(n,h))/max(1e-8,4.0*dot(v,h));
+    }
     if(finish!=3u) return nl/3.14159265;
     if(nl<=0.0) return 0.0;
     float nv=sfClamp(dot(n,v)), a2=rough*rough;
@@ -1748,6 +1767,10 @@ V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,V fiberTransmission,uin
     }
     float nv=sfClamp(dot(n,v)), nl=sfClamp(dot(n,l));
     if(nv*nl<=0.0) return V(0,0,0);
+    if(finish==6u) {
+        V h=normalize(v+l);
+        return c*(.7853981634*wfBeckmannD(n,h,rough)*wfBeckmannMask(nv,rough)*wfBeckmannMask(nl,rough));
+    }
     if(finish==3u)
 #ifdef WF_CORRELATED_OPAQUE
         return c*(wfPdf(n,v,l,finish,rough)*6.28318530718/wfSmithDenominator(rough,nv,nl));
@@ -3221,7 +3244,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             V offsetNormal=n;
             float dielectricWeight=1.0, interfaceF=0.0;
             V baseTint=tint;
-            if(metal>=0.0) {
+            if(finish==6u) {
+                if(dot(axis,-d.xyz)>.01 && dot(axis,n)>0.0) n=axis;
+            } else if(metal>=0.0) {
                 uint lobeSeed=seed^0x829e8a45u;
                 finish=wfRand(lobeSeed)<metal ? 3u : 0u;
                 if(finish==3u) skin=0.0;
@@ -3315,7 +3340,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
             }
             bool primarySplit=wfSplit() && bounce==0u;
-            bool specular=kind==1u || kind==2u || finish==3u;
+            bool specular=kind==1u || kind==2u || finish==3u || finish==6u;
             if(primarySplit) {
                 uint addr=wfAlbedo(size,i);
                 F prior=wfLoad(addr);
@@ -3383,7 +3408,20 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         a-=floor(a); b-=floor(b);
                     }
                     float guide=wfGuide(n,-d.xyz,tint,rough,finish);
-                    if(finish==3u) {
+                    if(finish==6u) {
+                        float tail=max(1e-8,1.0-a);
+                        float slope2=-rough*rough*log(tail);
+                        V h=wfCosine(n,slope2/(1.0+slope2),b);
+                        float vh=dot(-d.xyz,h);
+                        // exp(-tan^2/alpha^2) is the sampled tail. Reuse
+                        // it rather than reconstructing the half vector.
+                        float nh=max(1e-8,dot(n,h));
+                        pdf=vh>0.0 ? tail/(12.5663706144*rough*rough*nh*nh*nh*vh) : 0.0;
+                        nextDir=reflect(d.xyz,h);
+                        float nl=sfClamp(dot(n,nextDir));
+                        float nv=sfClamp(dot(n,-d.xyz));
+                        beta*=max(0.0,vh)*nl*wfBeckmannMask(nv,rough)*wfBeckmannMask(nl,rough)/max(1e-8,dot(n,h));
+                    } else if(finish==3u) {
                         float areaRatio;
                         nextDir=wfGloss(n,-d.xyz,rough,a,b,areaRatio);
                         float nl=sfClamp(dot(n,nextDir));
@@ -3412,7 +3450,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         beta=incoming*nextResponse;
                         if(finish==4u) beta/=a<.7 ? .7 : .3;
                     }
-                    pdf=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough,guide);
+                    if(finish!=6u) pdf=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough,guide);
 #ifdef WF_RECEIVER_GUIDE
                     if(studio && bounce==0u && !last && wfResearch()==0u &&
                        (studioWord()&1048576u)!=0u && wfLoad(studioBase).x>=5.0 &&

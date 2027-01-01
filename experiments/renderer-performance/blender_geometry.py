@@ -35,6 +35,8 @@ parser.add_argument('--studio-glass-normal',action='store_true',help='pack tange
 parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
 parser.add_argument('--studio-glass',action='store_true',help='approximate camera-visible Light Path glass with smooth transmission')
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
+parser.add_argument('--studio-beckmann',action='store_true',help='sample supported textured Beckmann closures and share UV-scale bump atlases')
+parser.add_argument('--studio-glossy-bump',action='store_true',help='bake mesh-specific bump maps on textured glossy closures')
 parser.add_argument('--studio-displacement-bump',action='store_true',help='bake linear UV image displacement as detail normals on weighted diffuse materials')
 parser.add_argument('--studio-portal-mask',action='store_true',help='use rectified sky importance weights with --studio-window-guide')
 parser.add_argument('--studio-window-guide',action='store_true',help='guide diffuse continuations towards a planar sky opening')
@@ -477,6 +479,15 @@ with ExitStack() as stack:
                         slots.append(converted[key])
                         continue
                 key=(m.as_pointer(),bool(mesh.uv_layers.active))
+                glossy_geometry=None
+                if args.studio and (args.studio_beckmann or args.studio_glossy_bump) and key[1] and any(n.type=='BSDF_GLOSSY' and n.inputs['Normal'].is_linked for n in m.node_tree.nodes):
+                    from blender_studio import glossy_uv_scale
+                    if args.studio_glossy_bump:
+                        glossy_geometry=(mesh,len(slots),verts,Matrix.Identity(3))
+                        key+=(mesh.as_pointer(),len(slots),tuple(matrix.to_scale()))
+                    else:
+                        glossy_geometry=glossy_uv_scale(mesh,len(slots),verts)
+                        key+=(glossy_geometry,)
                 if key not in converted:
                     glass=camera_glass(m) if args.studio_glass else None
                     if args.studio_glass_normal and key[1] and not glass:
@@ -504,7 +515,8 @@ with ExitStack() as stack:
                         path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
                         if studio_map(m,path,2048 if m.name in args.studio_detail else 512,
                                       emission_guides,tag,args.studio_transmission,
-                                      box=args.studio_texture_filter=='box'):
+                                      box=args.studio_texture_filter=='box',
+                                      geometry=glossy_geometry,beckmann=args.studio_beckmann):
                             converted[key]=tag
                             print('material',tag,'diffuse 1 1 1',file=out)
                             print('albedo-map',tag,path.name,file=out)
