@@ -429,3 +429,110 @@ def studio_map(material,path,size=512,guides=None,tag=None,transmission=False,bo
         f.write(f'PF\n{2*size} {2*size}\n-1.0\n'.encode())
         atlas.clip(0,1).tofile(f)
     return True
+
+
+def diffuse_curve(material, random_value):
+    """Resolve constant-per-instance selection of a UV image and RGB curves."""
+    from mathutils import Matrix, Euler
+    output=next((n for n in material.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
+                 and n.is_active_output and n.target in ('ALL','CYCLES')),None)
+    shader=source(output.inputs['Surface']) if output else None
+    if not shader or shader.mute or shader.type!='BSDF_DIFFUSE':
+        return None
+    node=source(shader.inputs['Color'])
+    for _ in range(6):
+        if not node or node.mute:
+            return None
+        if node.type!='MIX' or node.data_type!='RGBA':
+            break
+        factor=source(node.inputs[0])
+        overlay=source(node.inputs[7])
+        if node.blend_type=='OVERLAY' and overlay and overlay.type=='ATTRIBUTE':
+            # Retain the base pattern without baking mesh-dependent vertex paint.
+            node=source(node.inputs[6])
+            continue
+        if node.blend_type!='MIX' or not factor or factor.type!='MATH' or factor.mute:
+            return None
+        if factor.operation not in ('GREATER_THAN','LESS_THAN') or factor.inputs[1].is_linked:
+            return None
+        obj=source(factor.inputs[0])
+        if not obj or obj.type!='OBJECT_INFO' or factor.inputs[0].links[0].from_socket.name!='Random':
+            return None
+        threshold=factor.inputs[1].default_value
+        second=random_value>threshold if factor.operation=='GREATER_THAN' else random_value<threshold
+        node=source(node.inputs[7 if second else 6])
+    if not node or node.type!='CURVE_RGB' or node.mute or node.inputs['Fac'].is_linked:
+        return None
+    tex=source(node.inputs['Color'])
+    if not tex or tex.type!='TEX_IMAGE' or tex.mute or not tex.image or tex.extension!='REPEAT':
+        return None
+    mapping=source(tex.inputs[0])
+    if not mapping or mapping.type!='MAPPING' or mapping.mute or mapping.vector_type not in ('POINT','TEXTURE'):
+        return None
+    coord=source(mapping.inputs[0])
+    if not coord or coord.type!='TEX_COORD' or mapping.inputs[0].links[0].from_socket.name!='UV':
+        return None
+    if any(x.is_linked for x in mapping.inputs[1:4]):
+        return None
+    loc,rot,scale=(x.default_value for x in mapping.inputs[1:4])
+    transform=Matrix.LocRotScale(Vector(loc),Euler(rot),Vector(scale))
+    if mapping.vector_type=='TEXTURE':
+        if not all(scale):
+            return None
+        transform.invert()
+    return node,tex.image,transform
+
+
+def apply_rgb_curve(node,rgb):
+    mapping=node.mapping
+    mapping.initialize()
+    grid=np.linspace(0,1,1025)
+    tables=[[mapping.evaluate(c,float(x)) for x in grid] for c in mapping.curves]
+    factor=node.inputs['Fac'].default_value
+    result=rgb.copy()
+    for k in range(3):
+        value=np.interp(rgb[:,:,k],grid,tables[3])
+        target=np.interp(value,grid,tables[k])
+        result[:,:,k]+=factor*(target-rgb[:,:,k])
+    return result.clip(0,1)
+
+
+def pack_window(path, windows):
+    """Pack the largest thin sky opening into unused W lanes of lights 3–6."""
+    lines=path.read_text().splitlines()
+    if len(lines)<7 or not windows:
+        return False
+    best=None
+    for lo,hi in windows:
+        half=(hi-lo)*.5
+        thin=min(range(3),key=lambda i:half[i])
+        if half[thin]>max(half)*1e-5:
+            continue
+        half[thin]=0
+        area=4*half[(thin+1)%3]*half[(thin+2)%3]
+        if area>1e-8 and (best is None or area>best[0]):
+            best=(area,(lo+hi)*.5,half)
+    if not best:
+        return False
+    # Reserve a fraction of the proposals for the strongest area emitter.
+    # Power is proportional to luminance times area. Never change the flux.
+    dominant=0
+    peak=0.0
+    for index,row in enumerate(lines[1:],1):
+        lamp=list(map(float,row.split()))
+        if lamp[3] not in (0,4):
+            continue
+        area=Vector(lamp[4:7]).cross(Vector(lamp[8:11])).length
+        power=area*sum(x*y for x,y in zip(lamp[12:15],(.2126,.7152,.0722)))
+        if power>peak:
+            peak,dominant=power,index
+    for j,value in enumerate((-1831,*best[1],*best[2],dominant)):
+        idx=3+j//2
+        fields=lines[idx].split()
+        col=7+4*(j%2)
+        if float(fields[col])!=0:
+            return False
+        fields[col]=format(value,'.9g')
+        lines[idx]=' '.join(fields)
+    path.write_text('\n'.join(lines)+'\n')
+    return True

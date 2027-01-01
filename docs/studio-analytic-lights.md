@@ -1,5 +1,74 @@
 # Studio lighting and texture interpretation
 
+## Daylight guide and diffuse image curves
+
+```
+python tools/render.py scene.blend daylight.png --size 1920 1080 --backend vulkan --spp 48 --depth 5 --studio-analytic-lights --studio-emissive-surfaces --studio-window-guide
+```
+
+Use dxr for the other backend. The guide is opt-in. A fresh Blender
+export is needed. No change to the sun's strength, exposure or color.
+
+* The exporter selects the largest thin axis-aligned bound of a single-slot
+  sky mesh. At least six lamps and free W lanes in lights 3–6 are required.
+  Otherwise the exporter reports an inactive guide. The -1831 marker is
+  followed by the center, half extents, and one-based dominant area lamp.
+* For a primary diffuse continuation, mix cosine and uniform window area
+  proposals with probability based on the projected solid angle proxy,
+  capped at 25%. Evaluate both densities for either proposal. The nearest
+  actual hit still determines transport, including blinds and frames.
+  This simplified proposal does not implement the luminance tables in
+  [Portal-Masked Environment Map Sampling](https://www.benedikt-bitterli.me/pmems.html).
+* For ordinary direct lighting use a shifted low-discrepancy sequence.
+  Allocate 25% to the area light of largest luminance times area if present
+  and 75% uniformly across all lights, including that area light. This
+  avoids scoring every lamp per draw. The fallback with no area light is
+  uniform. The inverse discrete probability is applied before clamping.
+  The result with clamps is biased and depends on the proposal. Do not
+  interpret lower RMSE as proof of lower variance or conserved total light.
+* The Studio importer also recognizes diffuse UV image graphs with RGB
+  curves, POINT/TEXTURE mapping and Object Info Random threshold switches.
+  It uses the instance ID as a random proxy. Vertex paint overlays and
+  bump are omitted in this approximation. The sampled desk surfaces use
+  diffuse closures, so no extra specular coat was added.
+
+### Classroom measurements
+
+Windows Release, RTX 4070 Ti, 1920×1080, 48 spp, depth 5, no denoiser.
+Reference was the original Blender 4.3 Cycles OptiX 512 spp film with scene
+clamps. Previous shaders and export from 3a7860f versus curves + guide.
+Alternating order AB, BA, AB. Pre-exported inputs, GPU times exclude
+startup, conversion and saving. All paired linear films matched the
+corresponding direct Blender-import film exactly on each API.
+
+| Metric | DXR previous → new | Vulkan previous → new |
+|---|---:|---:|
+| GPU ms median | 695.08 → 664.90 | 774.56 → 723.38 |
+| Linear RGB RMSE | .186667 → .156540 | .186160 → .156393 |
+| Display MAE, 8 bit | 20.84 → 18.62 | 20.43 → 18.24 |
+| Desk Y RMSE | .16321 → .08427 | .16452 → .08586 |
+| Desk mean Y, ref .11634 | .18561 → .12892 | .18793 → .13216 |
+| Full mean Y, ref .22544 | .22242 → .18328 | .22624 → .18573 |
+| Upper-right window Y RMSE | .37122 → .38029 | .37120 → .38019 |
+| P99.9 absolute Y error | 1.036 → 1.266 | 1.036 → 1.266 |
+
+Desk region x=[700,1410), y=[550,970), window x=[1600,1920), y=[0,540).
+These are evaluation crops only. DXR GPU dispatch times were 695.077,
+691.440, 725.959 vs 664.895, 657.630, 711.073 ms. Vulkan workloads were
+766.016, 774.559, 790.655 vs 718.533, 723.383, 756.605 ms. This is a
+same-session gain under load, not a stable interactive frame time.
+
+Curves alone with the previous shaders gave .17862 / .17793 linear RMSE.
+An intermediate uniform lamp proposal plus window guide gave .15814 /
+.15800. A separate 512 spp Cycles render with sun power zero changed desk
+mean Y by .04940. Zeroing just the sun RGB in the new WFL changed it by
+.07454 / .07130. This includes indirect effects, not just direct sun.
+Excess sun and insufficient fill remain. Leave the guide optional.
+
+Run tests/studio_daylight.py for independent numerical density checks.
+The source check still showed project issue 138 and sub-research issue 22,
+head a2a05462. No source ledger advance for unreviewed work.
+
 ## Follow-up: directional window visibility and contribution limits
 
 The following supersedes the original hit-only window behavior described

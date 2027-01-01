@@ -35,6 +35,7 @@ parser.add_argument('--studio-glass-normal',action='store_true',help='pack tange
 parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
 parser.add_argument('--studio-glass',action='store_true',help='approximate camera-visible Light Path glass with smooth transmission')
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
+parser.add_argument('--studio-window-guide',action='store_true',help='guide diffuse continuations towards a planar sky opening')
 parser.add_argument('--studio-sample-clamp',action=argparse.BooleanOptionalAction,help='import Cycles contribution limits')
 parser.add_argument('--studio-analytic-lights',action='store_true',
                     help='include SUN, constant Emission/Blackbody and shadow flags in Studio WFL')
@@ -71,6 +72,8 @@ if args.studio_emission_guides:
                                    receiver=args.studio_emission_guides=='receiver')
 if args.studio_detail and not args.studio:
     parser.error('--studio-detail requires --studio')
+if args.studio_window_guide and (not args.studio_emissive_surfaces or args.studio_emission_guides):
+    parser.error('window guide requires emissive surfaces without other emission guides')
 if args.studio_sample_clamp is not None and not args.studio:
     parser.error('--studio-sample-clamp requires --studio')
 if args.studio_analytic_lights and not args.studio:
@@ -158,7 +161,7 @@ def texture(m):
                  and n.image.name not in ('checker','base_paintedPlasterWall.jpg')),None)
 
 
-def write_map(image,path,grain):
+def write_map(image,path,grain,curve=None):
     w,h=image.size
     data=np.empty(w*h*4,dtype=np.float32)
     image.pixels.foreach_get(data)
@@ -166,6 +169,9 @@ def write_map(image,path,grain):
     rgb=data.reshape(h,w,4)[::stride,::stride,:3].clip(0,1)
     if args.studio:
         rgb=linear_rgb(image,rgb)
+    if curve:
+        from blender_studio import apply_rgb_curve
+        rgb=apply_rgb_curve(curve,rgb)
     if grain:
         # Increase variation in linear reflectance without tinting neutral grain.
         mean=rgb.mean((0,1),dtype=np.float64).astype(np.float32)
@@ -315,6 +321,7 @@ with ExitStack() as stack:
     colors={}
     converted={}
     aliases=set()
+    windows=[]
     count=0
     for inst in bpy.context.evaluated_depsgraph_get().object_instances:
         obj=inst.object
@@ -363,6 +370,10 @@ with ExitStack() as stack:
                 continue
             if emitters and m.original.as_pointer() in emitters:
                 tag,shader,image=emitters[m.original.as_pointer()]
+                if args.studio_window_guide and image and len(obj.material_slots)==1 and verts:
+                    lo=Vector(min(v[i] for v in verts) for i in range(3))
+                    hi=Vector(max(v[i] for v in verts) for i in range(3))
+                    windows.append((lo,hi))
                 if image and (not obj.visible_camera or not obj.visible_shadow):
                     prefix=('skyNoCast' if obj.visible_camera else
                             'skyNoView' if obj.visible_shadow else 'skyHidden')
@@ -380,6 +391,22 @@ with ExitStack() as stack:
                     ('frostedGlass','woodFloor','paintedBlind','schoolDesk_metal','schoolDesk_plastic',
                      'whitePaintedWindow','paintedCeiling','varnishedWoodDoor') or
                     any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes)):
+                if args.studio and mesh.uv_layers.active:
+                    from blender_studio import diffuse_curve
+                    mapped=diffuse_curve(m,(inst.random_id & 0xffffffff)/4294967296.)
+                    if mapped:
+                        curve,image,uv_transform=mapped
+                        key=('curve',curve.as_pointer())
+                        if key not in converted:
+                            tag='mapCurve'+str(len(converted))
+                            converted[key]=tag
+                            path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
+                            write_map(image,path,False,curve)
+                            print('material',tag,'diffuse 1 1 1',file=out)
+                            print('albedo-map',tag,path.name,file=out)
+                            mappings[tag]=[uv_transform]
+                        slots.append(converted[key])
+                        continue
                 key=(m.as_pointer(),bool(mesh.uv_layers.active))
                 if key not in converted:
                     glass=camera_glass(m) if args.studio_glass else None
@@ -548,3 +575,7 @@ with ExitStack() as stack:
 print('triangles',count,'colors',len(colors))
 
 if emission_guides: emission_guides.pack(args.output.with_suffix('.wfl'))
+
+if args.studio_window_guide:
+    from blender_studio import pack_window
+    print('window guide active',pack_window(args.output.with_suffix('.wfl'),windows))

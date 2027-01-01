@@ -989,6 +989,35 @@ void wfEmissionFeedback(uint base,uint size,uint i,uint sampleNo,V dir,float dis
 void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint historySlot,V albedo,
                      inout V dir,inout V throughput,inout float pdf) {
     if(count<4u) return;
+    // A thin, axis-aligned window bound is a proposal only. Rays still
+    // test the actual geometry. Use the same solid-angle mixture on both
+    // branches, including cosine samples whose direction crosses the box.
+    if(historySlot!=0u && count>=6u && wfLoad(base+10u).w==-1831.0) {
+        V center=V(wfLoad(base+11u).w,wfLoad(base+14u).w,wfLoad(base+15u).w)-p;
+        V halfSize=V(wfLoad(base+18u).w,wfLoad(base+19u).w,wfLoad(base+22u).w);
+        V mask=V(halfSize.x==0.0 ? 1.0 : 0.0,halfSize.y==0.0 ? 1.0 : 0.0,halfSize.z==0.0 ? 1.0 : 0.0);
+        float z=dot(center,mask), r2=dot(center,center);
+        float area=4.0*dot(halfSize,halfSize.yzx);
+        if(abs(z)<1e-4 || area<=0.0 || dot(n,center)<=0.0) return;
+        float q=min(.25,.5*area*abs(z)*dot(n,center)/(r2*r2));
+        if(q<.005) return;
+        if(wfRand(key)<q) {
+            V offset=halfSize*(mask.yzx*(2.0*a-1.0)+mask.zxy*(2.0*b-1.0));
+            dir=normalize(center+offset);
+        }
+        float cosine=max(0.0,dot(n,dir));
+        float den=dot(dir,mask);
+        float extra=0.0;
+        if(z*den>0.0) {
+            float t=z/den;
+            V diff=abs(dir*t-center)-halfSize;
+            if(dot(max(diff,V(0,0,0)),V(1,1,1)-mask)==0.0)
+                extra=t*t/(area*abs(den));
+        }
+        pdf=(1.0-q)*cosine*.318309886+q*extra;
+        throughput*=cosine*.318309886/max(pdf,1e-12);
+        return;
+    }
     float mode=wfLoad(base+6u).w;
     bool contribution=mode==-1703.0 || mode==-1704.0;
     if(mode!=-1701.0 && mode!=-1702.0 && !contribution) return;
@@ -3456,8 +3485,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             // Streaming discrete importance sampling at every bounce.
                             // Give every emitter positive support even at grazing angles.
                             float treeMode=wfLoad(studioBase).w;
-                            bool tree=treeMode>0.0;
-                            uint trials=treeMode==1.0 && samples<=8u ? 2u : 1u;
+                            bool daylight=lightCount>=6u && wfLoad(studioBase+10u).w==-1831.0;
+                            bool tree=treeMode>0.0 && !daylight;
+                            uint trials=!daylight && treeMode==1.0 && samples<=8u ? 2u : 1u;
                             uint selectedLight=0u;
                             V selectedW=V(0,0,0), selectedDir=V(0,0,0);
                             float selectedDist=0.0, selectedScore=0.0, sumScore=0.0;
@@ -3516,6 +3546,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     }
                                     k=uint(-link-1);
                                     if(WF_ROUTE==5 && trials==1u) bin=prefixBin;
+                                } else if(daylight) {
+                                    uint lampSeed=wfSeed(i)^(bounce*0x41641bu)^0x7d9171a1u;
+                                    float phase=wfRand(lampSeed)+float(sampleNo)*.618033989;
+                                    float pick=phase-floor(phase);
+                                    float slot=wfLoad(studioBase+23u).w;
+                                    uint dominant=uint(max(0.0,slot-1.0));
+                                    float mass=slot>0.0 && dominant<lightCount ? .25 : 0.0;
+                                    k=pick<mass ? dominant : min(lightCount-1u,uint(max(0.0,pick-mass)*float(lightCount)/(1.0-mass)));
+                                    total=float(lightCount);
+                                    chosen=1.0-mass+(k==dominant ? mass*total : 0.0);
                                 } else for(uint l=0u;l<lightCount;++l) {
                                     uint q=studioBase+1u+4u*l;
                                     F pos=wfLoad(q);

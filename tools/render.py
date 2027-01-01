@@ -352,6 +352,8 @@ def main():
     p.add_argument('--depth',type=int,default=4)
     p.add_argument('--ev',type=float,default=0)
     p.add_argument('--blend-view',type=Path,help='Use a trusted Blender scene for OCIO PNG display, including RGB curves')
+    p.add_argument('--studio-window-guide',action='store_true',
+                   help='Guide diffuse paths to a planar sky window and stratify daylight selection')
     p.add_argument('--studio-sample-clamp',action=argparse.BooleanOptionalAction,
                    help='Import Cycles direct and indirect contribution limits (auto with analytic lights + emissive surfaces, two or more lights)')
     p.add_argument('--studio-emissive-surfaces',action='store_true',
@@ -386,6 +388,8 @@ def main():
     if a.build: a.build=a.build.resolve()
     suffix=a.output.suffix.lower()
     blend=a.scene if a.scene.suffix.lower()=='.blend' else None
+    if a.studio_window_guide and (not blend or not a.studio_emissive_surfaces):
+        p.error('--studio-window-guide requires Blender input and --studio-emissive-surfaces')
     if a.studio_sample_clamp is not None and not blend:
         p.error('--studio-sample-clamp requires Blender input')
     if a.studio_emissive_surfaces and not blend:
@@ -432,7 +436,8 @@ def main():
             from blender_display import export_studio
             a.scene=Path(folder)/'scene.rt'
             export_studio(blend,a.scene,a.size,analytic_lights=a.studio_analytic_lights,
-                          emissive_surfaces=a.studio_emissive_surfaces, sample_clamp=a.studio_sample_clamp)
+                          emissive_surfaces=a.studio_emissive_surfaces, sample_clamp=a.studio_sample_clamp,
+                          window_guide=a.studio_window_guide)
         a.scene=prepare(a,Path(folder))
         film=Path(folder)/'frame.pfm'
         if a.cuda_oidn:
