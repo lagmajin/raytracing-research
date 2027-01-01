@@ -2024,12 +2024,16 @@ private:
             if (m.finish==Finish::Fabric && (m.detail==14 || m.detail==15 || m.detail==18))
                 gpu.diffusionUm = m.clothSigmaUm;
             gpu.diffuse[3] = float(m.ior);
-            if((sampling_.pathOptions&512u) && m.albedoMap>=0) {
+            if((sampling_.pathOptions&512u) && (m.albedoMap>=0 || (m.kind==Kind::Unlit &&
+                wave_studio::atlasMaterial(scene.materialNames,materials.size(),"emitNoCast")))) {
                 if(m.kind==Kind::Diffuse && wave_studio::atlasMaterial(scene.materialNames,materials.size()))
                     gpu.diffuse[3]=-gpu.diffuse[3];
                 if(m.kind==Kind::Unlit)
                     gpu.diffuse[3]=wave_studio::portalCode(scene.materialNames,materials.size(),gpu.diffuse[3]);
             }
+            if((sampling_.pathOptions&512u) && m.kind==Kind::Diffuse && m.albedoMap<0 &&
+               wave_studio::atlasMaterial(scene.materialNames,materials.size(),"matteNoCast"))
+                gpu.diffuse[3]=-6.f;
             switch (m.kind) {
             case Kind::Diffuse: gpu.kind = 0; break;
             case Kind::Light: gpu.kind = 1; break;
@@ -3390,7 +3394,11 @@ void render(Scene& scene, rt::SceneUpload& upload, std::vector<Vertex> vertices,
     // are safe only with one path and no fixed-size history or AOV layout.
     if(sampling.nodeFile && (!sampling.resolve || !sampling.packedVertices || !compactTrianglePositions))
         throw std::runtime_error("room nodes require packed room resolve");
-    if(sampling.bounces>4 && (!sampling.resolve || sampling.samples!=1))
+    // Resident Studio traces each bounce in the wavefront kernels. They
+    // have their own RNG and do not index the room shader history.
+    const bool studioWalk=sampling.pathWave && sampling.studioService &&
+        !sampling.resolve && !sampling.history && sampling.bounces<=15;
+    if(sampling.bounces>4 && !studioWalk && (!sampling.resolve || sampling.samples!=1))
         throw std::runtime_error("deep walks require --room-resolve and one indirect sample");
     if(sampling.resolve && sampling.timingReference &&
        (!sampling.nodeFile || !sampling.gpuMean || !hasSpecId(readSpirv(sampling.timingReference),96)))

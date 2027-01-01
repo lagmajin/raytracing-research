@@ -161,8 +161,9 @@ float3 wfSurface(float4 a,float3 ray,float3 n,out float3 axis,out uint finish,ou
             float3 extra=studioTex(m.textureLayer,uv+.5);
             // A reserved value outside the packed normal disk marks
             // Blender's constant-weight Diffuse/Glossy Mix Shader.
-            if(extra.r>.999 && extra.g<.001 && extra.b>.01 && extra.b<.34) {
-                transmission.x=-1.0-clamp((extra.b-.025)/.30,0.0,1.0);
+            if(extra.r>.999 && extra.g<.001 && ((extra.b>.01 && extra.b<.34) || (extra.b>.66 && extra.b<.99))) {
+                transmission.x=extra.b>.5 ? -3.0-clamp((extra.b-.675)/.30,0.0,1.0)
+                                           : -1.0-clamp((extra.b-.025)/.30,0.0,1.0);
             } else {
                 transmission.x=extra.r;
 #ifdef WF_STUDIO_TRANSMISSION

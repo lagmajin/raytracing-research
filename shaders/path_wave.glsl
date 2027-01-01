@@ -217,8 +217,9 @@ vec3 wfSurface(vec4 a,vec3 ray,vec3 ng,out vec3 axis,out uint finish,out float r
         else {
             // A reserved value outside the packed normal disk marks
             // Blender's constant-weight Diffuse/Glossy Mix Shader.
-            if(extra.r>.999 && extra.g<.001 && extra.b>.01 && extra.b<.34) {
-                transmission.x=-1.0-clamp((extra.b-.025)/.30,0.0,1.0);
+            if(extra.r>.999 && extra.g<.001 && ((extra.b>.01 && extra.b<.34) || (extra.b>.66 && extra.b<.99))) {
+                transmission.x=extra.b>.5 ? -3.0-clamp((extra.b-.675)/.30,0.0,1.0)
+                                           : -1.0-clamp((extra.b-.025)/.30,0.0,1.0);
             } else {
                 transmission.x=extra.r;
 #ifdef WF_STUDIO_TRANSMISSION

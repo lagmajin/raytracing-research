@@ -748,3 +748,65 @@ At the study boundary the newest local-project issue was #138 and the
 sub-research issue was #22. The sub-research head a2a05462 did not move
 during these trials. Its changes since the source ledger entry were not
 evaluated here, so the ledger has not been advanced.
+
+## Classroom fixture visibility and depth sensitivity
+
+RTX 4070 Ti, Release resident Studio wavefront, 1920x1080, depth 5,
+16 spp per batch, window guide, analytic lights and emissive surfaces.
+Blender 4.3 OptiX reference, light tree off, Standard, no look or curves.
+For 128 spp runs vary only cycles.diffuse_bounces or the Studio WFL
+diffuse limit (the field after the -1832 marker in the next vec4's W).
+Columns are mean scene-linear Y at cumulative limits 0 / 1 / 2.
+Coordinates are half-open, origin upper left. These are sensitivity tests,
+not exact path AOVs. Shadow and emissive connections remain at limit 0.
+
+| Region x,y | Cycles | DXR | Vulkan |
+|---|---|---|---|
+| Ceiling 520–960,30–210 | .099538/.130098/.135866 | .102205/.137956/.147643 | .101951/.137675/.147358 |
+| Desks 700–1410,550–970 | .099179/.112764/.116440 | .123995/.142335/.149940 | .124055/.142258/.149780 |
+| Window 1600–1920,0–540 | .500472/.692487/.756863 | .388280/.570804/.624239 | .388072/.570575/.623988 |
+
+Before this change the ceiling was .064726/.092394/.100412 on DXR.
+At limit 0, disabling all explicit lamps then enabling just point lights
+gave .044415 to .100960 on Cycles and .039780 to .064682 on DXR.
+Disabling the Studio clamp did not recover this difference. Disabling
+all point shadows gave .107560 but is physically inappropriate.
+Two fixture meshes had Blender shadow visibility off. Preserve this for
+constant emitters and diffuse fallback meshes independently of camera
+visibility. The fallback still lacks the original metal shader. Other
+material families need separate visibility support. Do not make all
+blinds transparent. The source slats use opaque Diffuse and transmit
+through gaps. No new slat BSDF was validated.
+
+Disabling just the ceiling bump in Cycles raised Y from .135866 to
+.138956. Studio now bakes shared UV color/height graphs into its tangent
+atlas. Overlap and UV wrapping limit accuracy. A radiance-weighted aperture
+proposal now also participates with solid-angle sampling. The two-bin
+sky is a proposal, not a reconstruction of arbitrary exterior radiance.
+The isolated pre-visibility variant had DXR ceiling .100395 at 512 spp.
+Neither map detail nor proposal changes explain the old darkness.
+
+The constant neutral MULTI_GGX mix uses a directional geometric series
+in correlated Smith variants, inspired by the problem discussed by
+[Heitz et al.](https://publikationen.bibliothek.kit.edu/en/1000058892).
+It is not their full random walk or a measured wood model. No copied code.
+The school desk uses Diffuse, and the floor uses ordinary GGX, so neither
+was silently upgraded. The map regression explicitly checks both encodings
+because new Blender glossy nodes default to MULTI_GGX.
+
+| 512 spp raw | GPU ms | Linear RGB RMSE vs independent 1024 spp | Display MAE /255 |
+|---|---:|---:|---:|
+| DXR previous | 3636 | .137190 | 13.839 |
+| DXR updated | 4189 | .139873 | 13.333 |
+| Vulkan previous | 3826 | .137203 | 13.846 |
+| Vulkan updated | 4426 | .139813 | 13.270 |
+| Cycles saved reference | n/a | .016887 | 2.907 |
+
+Cycles render plus write 23.651 s, not comparable to resident GPU times.
+Single runs, no speed win. Retain authored visibility for semantic fidelity.
+Display error fell but linear RMSE and desk brightness worsened. The ceiling
+excess grows at deeper limits. Test secondary visibility and falloff next.
+The separate near-normal IOR 2.5 slab at 64 spp now passes depth 7 on both
+APIs (.689781 vs .689629). This does not validate rough glass at grazing.
+Issue and source checks at the boundary found no new relevant change
+(project #52/#32, sub1 #22 at 00155560). No source ledger advance.

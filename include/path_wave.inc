@@ -1035,12 +1035,19 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
         float normSky=cut*(1.0-sky)+(1.0-cut)*sky;
         V portalU=2.0*halfSize*mask.yzx;
         V portalV=2.0*halfSize*mask.zxy*(z>0.0 ? 1.0 : -1.0);
-        float omega=wfSolidRect(center,portalU,portalV,a,b);
-        if(omega<=0.0) {
+        // Mix the angular proposal with a radiance-weighted aperture.
+        // Both PDFs apply to every direction, including cosine samples.
+        float ua=a, ub=b;
+        float omega=wfSolidRect(center,portalU,portalV,ua,ub);
+        float skyMix=omega>0.0 ? abs(sky-.5) : 1.0;
+        if(skyMix>=1.0 || (skyMix>0.0 && wfRand(key)<skyMix)) {
             float sampleU=a*normSky;
             float leftMass=cut*(1.0-sky);
             float warp=sampleU<leftMass ? sampleU/(1.0-sky) : cut+(sampleU-leftMass)/sky;
             a=warp;
+        } else {
+            a=ua;
+            b=ub;
         }
         if(wfRand(key)<q)
             dir=normalize(center+(a-.5)*portalU+(b-.5)*portalV);
@@ -1051,7 +1058,7 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
             float t=z/den;
             V diff=abs(dir*t-center)-halfSize;
             if(dot(max(diff,V(0,0,0)),V(1,1,1)-mask)==0.0)
-                extra=omega>0.0 ? 1.0/omega : t*t/(area*abs(den))*((dot(dir,mask.yzx)<0.0 ? 1.0-sky : sky)/normSky);
+                extra=(omega>0.0 ? (1.0-skyMix)/omega : 0.0)+skyMix*t*t/(area*abs(den))*((dot(dir,mask.yzx)<0.0 ? 1.0-sky : sky)/normSky);
         }
         pdf=(1.0-q)*cosine*.318309886+q*extra;
         throughput*=cosine*.318309886/max(pdf,1e-12);
@@ -1331,7 +1338,7 @@ bool wfNativeMasked(uint maskBits,V o,V d,float limit,bool shadow,float commonT,
         if(query.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE) {
             uint slot=faceSlot(query.CandidateInstanceID(),query.CandidatePrimitiveIndex())/2u;
             Material blocker=materials[quads[slot].material];
-            if(blocker.kind!=2u && !(blocker.kind==5u && blocker.ior<0.0 &&
+            if(blocker.ior!=-6.0 && blocker.kind!=2u && !(blocker.kind==5u && blocker.ior<0.0 &&
                (blocker.ior<=-3.0 || query.CandidateTriangleFrontFace()))) query.CommitNonOpaqueTriangleHit();
             continue;
         }
@@ -1444,7 +1451,7 @@ bool wfNativeMasked(uint maskBits,V o,V d,float limit,bool shadow,float commonT,
         if(rayQueryGetIntersectionTypeEXT(query,false)==gl_RayQueryCandidateIntersectionTriangleEXT) {
             uint slot=rayQueryGetIntersectionInstanceCustomIndexEXT(query,false)+RT_PRIMITIVE(query,false);
             MaterialData blocker=sceneMaterial(triangles[slot].ids.y);
-            if(blocker.kind!=4u && !(blocker.kind==2u && blocker.diffuse.w<0.0 &&
+            if(blocker.diffuse.w!=-6.0 && blocker.kind!=4u && !(blocker.kind==2u && blocker.diffuse.w<0.0 &&
                (blocker.diffuse.w<=-3.0 || rayQueryGetIntersectionFrontFaceEXT(query,false)))) rayQueryConfirmIntersectionEXT(query);
             continue;
         }
@@ -2637,6 +2644,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     float code=portal.diffuse.w;
                     if(portal.kind!=2u || code>=0.0) break;
 #endif
+                    if(code==-5.0) break; // two-sided emitter, invisible only to shadow rays
                     if(backSide && !(bounce==0u && (code==-2.0 || code==-4.0))) break;
                     // Scale the offset at long range, preserving thin gaps up close.
                     float stepT=max(hit.w+1e-6,hit.w*(1.0+1.1920929e-7));
@@ -3158,7 +3166,15 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     // The lobe probability already accounts for the Mix factor.
                     // A plain Glossy closure has constant color, not metal F0.
                     if(finish==3u) {
-                        tint=V(1,1,1)*(-1.0-transmission.x);
+                        bool multiGloss=transmission.x<=-3.0;
+                        float rho=(multiGloss ? -3.0 : -1.0)-transmission.x;
+#ifdef WF_CORRELATED_OPAQUE
+                        // Constant-albedo multiscatter approximation. Keep
+                        // ordinary GGX and Beckmann closures single-scatter.
+                        if(multiGloss)
+                            rho/=1.0-rho*wfSmithLoss(rough,sfClamp(dot(n,-d.xyz)));
+#endif
+                        tint=V(1,1,1)*rho;
                         metal=-1.0;
                     }
                     transmission.x=0.0;

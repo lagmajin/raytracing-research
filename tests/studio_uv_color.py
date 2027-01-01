@@ -8,7 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'experiments/renderer-performance'))
 from blender_studio import dielectric_map
-from blender_uv_color import bake_uv, uv_color
+from blender_uv_color import bake_uv, uv_color, uv_layers
 
 material = bpy.data.materials.new('uv-test')
 material.use_nodes = True
@@ -31,6 +31,13 @@ assert uv_color(material) == shader.name
 rgb = bake_uv(material, shader.name, 16)
 assert bpy.context.scene == scene
 np.testing.assert_allclose(rgb.mean(axis=(0,1)), [.2,.4,.6], atol=.002)
+bump = add('ShaderNodeBump')
+link(tex.outputs['Color'], bump.inputs['Height'])
+link(bump.outputs['Normal'], shader.inputs['Normal'])
+bump.invert = True
+_, heights, params = uv_layers(material, shader.name)
+assert params[1] < 0
+np.testing.assert_allclose(heights[250,250], [.2,.4,.6], atol=.002)
 coord = add('ShaderNodeTexCoord')
 link(coord.outputs['Generated'], tex.inputs['Vector'])
 assert uv_color(material) is None

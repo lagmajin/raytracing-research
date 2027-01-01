@@ -39,7 +39,29 @@ def uv_color(material):
     return shader.name if any(n.type == 'TEX_IMAGE' for n in seen) else None
 
 
-def bake_uv(material, shader, size=512):
+def uv_layers(material, shader):
+    color = bake_uv(material, shader)
+    node = material.node_tree.nodes[shader]
+    bump = source(node.inputs['Normal'])
+    # Only bake height sources already validated by the UV color walk.
+    if (not bump or bump.type != 'BUMP' or bump.mute or
+            any(bump.inputs[k].is_linked for k in ('Strength','Distance','Normal'))):
+        return color, None, None
+    height = bump.inputs['Height']
+    color_link = node.inputs['Color'].links[0]
+    if color_link.from_node.type == 'HUE_SAT':
+        color_link = color_link.from_node.inputs['Color']
+        if not color_link.is_linked:
+            return color, None, None
+        color_link = color_link.links[0]
+    if not height.is_linked or height.links[0].from_socket != color_link.from_socket:
+        return color, None, None
+    params = (bump.inputs['Strength'].default_value,
+              bump.inputs['Distance'].default_value * (-1 if bump.invert else 1))
+    return color, bake_uv(material, bump.name, socket='Height'), params
+
+
+def bake_uv(material, shader, size=512, socket='Color'):
     import bpy
     # Never bake lighting, geometry, or a view of the source scene.
     window = bpy.context.window
@@ -57,7 +79,7 @@ def bake_uv(material, shader, size=512):
         mat = material.copy()
         obj.data.materials.append(mat)
         tree = mat.node_tree
-        color = tree.nodes[shader].inputs['Color'].links[0].from_socket
+        color = tree.nodes[shader].inputs[socket].links[0].from_socket
         emit = tree.nodes.new('ShaderNodeEmission')
         out = tree.nodes.new('ShaderNodeOutputMaterial')
         out.is_active_output = True

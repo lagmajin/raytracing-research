@@ -360,12 +360,15 @@ def diffuse_gloss_mix(surface, path, size, box):
             or tex.projection!='FLAT' or a.inputs['Roughness'].is_linked
             or a.inputs['Roughness'].default_value!=0):
         return False
+    # Preserve fine strokes on high-resolution diffuse artwork.
+    if max(tex.image.size)>2*size:
+        size=max(size,min(1024,max(tex.image.size)))
     atlas=np.zeros((2*size,2*size,3),dtype='<f4')
     atlas[size:,:size]=image_pixels(tex,size,box)
     atlas[:size,:size]=[b.inputs['Roughness'].default_value,f,0]
     # Reserve a GB pair outside the tangent normal disk, distinct
     # from the all-zero sentinel. Blue carries the neutral gloss.
-    atlas[:size,size:]=[1,0,.025+.30*rgb[0]]
+    atlas[:size,size:]=[1,0,(.675 if b.distribution=='MULTI_GGX' else .025)+.30*rgb[0]]
     with path.open('wb') as fp:
         fp.write(f'PF\n{2*size} {2*size}\n-1.0\n'.encode())
         atlas.clip(0,1).tofile(fp)

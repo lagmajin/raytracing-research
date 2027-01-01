@@ -18,8 +18,9 @@ namespace wave_studio {
 inline bool atlasMaterial(const std::vector<std::string>& names,size_t id,const char* prefix="mapStudio") {
     if(id>=names.size()) return false;
     const auto& name=names[id];
-    return name.size()>9 && name.compare(0,9,prefix)==0 &&
-           name.find_first_not_of("0123456789",9)==std::string::npos;
+    const size_t n=std::char_traits<char>::length(prefix);
+    return name.size()>n && name.compare(0,n,prefix)==0 &&
+           name.find_first_not_of("0123456789",n)==std::string::npos;
 }
 
 // Studio shading (including Light Mix) also applies to triangle-only
@@ -38,6 +39,7 @@ bool hasStrandSuffix(const Faces& faces,const Materials& materials,IsStrand stra
 // Unlit materials have no physical IOR. Negative codes identify directional
 // emission and carry Blender camera and shadow visibility independently.
 inline float portalCode(const std::vector<std::string>& names,size_t id,float fallback) {
+    if(atlasMaterial(names,id,"emitNoCast")) return -5.f;
     if(atlasMaterial(names,id,"skyStudio")) return -1.f;
     if(atlasMaterial(names,id,"skyNoView")) return -2.f;
     if(atlasMaterial(names,id,"skyNoCast")) return -3.f;

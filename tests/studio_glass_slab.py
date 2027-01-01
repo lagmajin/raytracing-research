@@ -20,7 +20,7 @@ triangle target -4 -4 0 12 0 0 0 12 0
     scene.with_suffix('.wfl').write_text('2 0 2\n'+'0 1 2 1 0 0 0 0 0 0 0 0 0 0 0 0\n'*2)
     R=((2.5-1)/(2.5+1))**2
     for api in ('dxr','vulkan'):
-        for depth in ((3,5,7) if api=='dxr' else (3,5)):
+        for depth in (3,5,7):
             renderer=Resident()
             try:
                 renderer.begin(scene,dict(backend=api,depth=depth),api,16)

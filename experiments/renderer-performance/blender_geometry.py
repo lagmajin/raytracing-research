@@ -120,11 +120,11 @@ bpy.ops.wm.open_mainfile(filepath=str(args.scene.resolve()),load_ui=False,use_sc
 s=bpy.context.scene
 uv_colors={}
 if args.studio_window_guide:
-    from blender_uv_color import uv_color, bake_uv
+    from blender_uv_color import uv_color, uv_layers
     for mat in list(bpy.data.materials):
         node=uv_color(mat)
         if node:
-            uv_colors[mat.as_pointer()]=bake_uv(mat,node)
+            uv_colors[mat.as_pointer()]=uv_layers(mat,node)
 if args.fixture_mesh:
     # Interactive depsgraph evaluation uses viewport subdivision. Match the
     # authored render setting for the linked lamp shade, not unrelated meshes.
@@ -388,6 +388,11 @@ with ExitStack() as stack:
                     if mesh.loop_triangles:
                         a0,b0,c0=(verts[k] for k in mesh.loop_triangles[0].vertices)
                         windows.append((lo,hi,probes.get(image),(b0-a0).cross(c0-a0)))
+                if not image and not obj.visible_shadow and tag.startswith('emitStudio'):
+                    tag='emitNoCast'+tag[len('emitStudio'):]
+                    if tag not in aliases:
+                        aliases.add(tag)
+                        print('material',tag,'materialx',shader.name,'radiance',file=out)
                 if image and (not obj.visible_camera or not obj.visible_shadow):
                     prefix=('skyNoCast' if obj.visible_camera else
                             'skyNoView' if obj.visible_shadow else 'skyHidden')
@@ -407,12 +412,16 @@ with ExitStack() as stack:
                     any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes)):
                 if args.studio and mesh.uv_layers.active:
                     if m.original.as_pointer() in uv_colors:
-                        key=('uv_color',m.as_pointer())
+                        data,raw,params=uv_colors[m.original.as_pointer()]
+                        key=('uv_color',m.as_pointer(),(mesh.as_pointer(),len(slots),
+                             tuple(matrix.to_scale())) if params else None)
                         if key not in converted:
-                            tag='mapUV'+str(len(converted))
+                            tag=('mapStudio' if params else 'mapUV')+str(len(converted))
                             converted[key]=tag
                             path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
-                            data=uv_colors[m.original.as_pointer()]
+                            if params:
+                                from blender_studio import bake_detail
+                                data=bake_detail(data,raw,mesh,len(slots),verts,Matrix.Identity(3),None,params)
                             with path.open('wb') as fp:
                                 fp.write(f'PF\n{data.shape[1]} {data.shape[0]}\n-1.0\n'.encode())
                                 data.astype('<f4').tofile(fp)
@@ -577,10 +586,12 @@ with ExitStack() as stack:
                     print('albedo-map',tag,path.name,file=out)
                 slots.append(maps[m.name])
                 continue
-            if color not in colors:
-                colors[color]='m'+str(len(colors))
-                print('material',colors[color],'diffuse',xyz(color),file=out)
-            slots.append(colors[color])
+            no_cast=args.studio and not obj.visible_shadow
+            color_key=(color,no_cast)
+            if color_key not in colors:
+                colors[color_key]=('matteNoCast' if no_cast else 'm')+str(len(colors))
+                print('material',colors[color_key],'diffuse',xyz(color),file=out)
+            slots.append(colors[color_key])
         pattern=int(inst.random_id)
         for tri in mesh.loop_triangles:
             a,b,c=(verts[i] for i in tri.vertices)
