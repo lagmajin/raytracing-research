@@ -3156,7 +3156,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
             }
             if(studio && max(glow.x,max(glow.y,glow.z))>0.0) {
-                V emitted=wfLimitStudio(beta*glow,studioBase,studio,bounce,1.0)/wfNorm;
+                V emitted=wfLimitStudio(beta*glow,studioBase,studio,max(1u,bounce)-1u,1.0)/wfNorm;
                 wfAdd(size,i,emitted,bounce,0.0);
 #ifdef WF_LIGHT_LAYERS
                 // A first continuation landing on emission is direct light.
@@ -3216,7 +3216,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
             if(kind>=3u) {
                 if(kind==4u) {
-                    V emitted=wfLimitStudio(beta*tint,studioBase,studio,bounce,1.0);
+                    V emitted=wfLimitStudio(beta*tint,studioBase,studio,max(1u,bounce)-1u,1.0);
                     wfAdd(size,i,emitted/wfNorm,bounce,0.0);
                 }
                 else if(dot(hit.xyz,d.xyz)<0.0) {
@@ -3552,7 +3552,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     float pick=phase-floor(phase);
                                     float slot=wfLoad(studioBase+23u).w;
                                     uint dominant=uint(max(0.0,slot-1.0));
-                                    float mass=slot>0.0 && dominant<lightCount ? .25 : 0.0;
+                                    float mass=slot>0.0 && dominant<lightCount && bounce==0u ? .25 : 0.0;
+                                    if(bounce>0u && lightCount>=7u) {
+                                        float sun=wfLoad(studioBase+26u).w;
+                                        dominant=uint(max(0.0,sun-1.0));
+                                        mass=lightCount>=7u && sun>0.0 && dominant<lightCount ? .0625 : 0.0;
+                                    }
                                     k=pick<mass ? dominant : min(lightCount-1u,uint(max(0.0,pick-mass)*float(lightCount)/(1.0-mass)));
                                     total=float(lightCount);
                                     chosen=1.0-mass+(k==dominant ? mass*total : 0.0);

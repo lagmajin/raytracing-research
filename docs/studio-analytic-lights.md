@@ -20,7 +20,7 @@ export is needed. No change to the sun's strength, exposure or color.
   This simplified proposal does not implement the luminance tables in
   [Portal-Masked Environment Map Sampling](https://www.benedikt-bitterli.me/pmems.html).
 * For ordinary direct lighting use a shifted low-discrepancy sequence.
-  Allocate 25% to the area light of largest luminance times area if present
+  At the first surface allocate 25% to the area light of largest luminance times area if present
   and 75% uniformly across all lights, including that area light. This
   avoids scoring every lamp per draw. The fallback with no area light is
   uniform. The inverse discrete probability is applied before clamping.
@@ -29,8 +29,53 @@ export is needed. No change to the sun's strength, exposure or color.
 * The Studio importer also recognizes diffuse UV image graphs with RGB
   curves, POINT/TEXTURE mapping and Object Info Random threshold switches.
   It uses the instance ID as a random proxy. Vertex paint overlays and
-  bump are omitted in this approximation. The sampled desk surfaces use
+  image-driven bump are baked as described below. The sampled desk surfaces use
   diffuse closures, so no extra specular coat was added.
+
+### Painted surfaces and indirect daylight
+
+Re-export the scene with the command above. For subsequent ordinary
+lamp draws, assign 1/16 to the strongest sun (RGB sum) and the rest
+uniformly, or use uniform sampling without a sun hint (including six
+lamps). The seventh lamp carries the optional one-based hint. This is
+an empirical sampling choice, not an energy multiplier. Emission seen
+after one scattering event now uses the direct clamp, in agreement
+with [Cycles light passes](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/film/light_passes.h).
+Explicit next-event samples still use the current bounce.
+
+For supported diffuse curves, interpolate POINT or CORNER colors at
+texel centers before applying a constant-factor Overlay. A Bump fed by
+the same image's Color with constant strength and distance uses wrapped
+central differences and a triangle surface metric, including UV skew.
+See [surface gradients](https://jcgt.org/published/0009/03/04/) for
+related background. Constant Height contributes no slope even when
+Strength is mapped. This covers the student desks' paint and the teacher
+desk's height input. Baking costs export time and additional maps.
+Overlapping UV islands use the last face. Degenerate UVs and bounds
+over four map areas are skipped. This does not evaluate arbitrary graphs.
+
+RTX 4070 Ti, Windows Release, pre-exported Classroom, 1920x1080,
+48 spp depth 5, no denoising versus Blender 4.3 Cycles OptiX 512 spp.
+AB, BA, AB against 236c5e3. Times exclude import, startup and saving.
+
+|API|GPU ms before / after, in run order|linear RGB RMSE|window Y RMSE|desk Y RMSE|
+|---|---|---|---|---|
+|DXR|468.339 483.882 450.386 / 448.645 451.022 457.564|.15654 to .14724|.38029 to .34794|.08427 to .08182|
+|Vulkan|496.892 492.241 463.130 / 488.934 514.830 521.763|.15639 to .14709|.38019 to .34782|.08586 to .08347|
+
+Top-left origin, half-open window x=1600:1920 y=0:540 and desk
+x=700:1410 y=550:970. DXR window signed Y error P99 rose from .298
+to .422 despite lower RMSE. Mean Y remains below .22544 (.19389 DXR,
+.19678 Vulkan). Separate light-layer captures show explicit bounced
+lamp Y .01868 to .02387 and .01980 to .02545 respectively. These
+exclude mesh emission and are not the entire indirect pass. Do not
+compare individual samples between layer and beauty kernels.
+
+The Vulkan median regressed 4.6%. An alternative selecting one hint
+address before loading lost all three Vulkan pairs under higher load.
+Secondary sun mass .25 increased DXR RMSE to .15289. Keep the guide
+opt-in, with no claim of general acceleration. Run tests/studio_daylight.py,
+tests/studio_vertex_bump.py (bpy), and tests/studio_lamp_identity.py.
 
 ### Classroom measurements
 

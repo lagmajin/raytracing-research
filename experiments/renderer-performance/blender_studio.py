@@ -440,6 +440,7 @@ def diffuse_curve(material, random_value):
     if not shader or shader.mute or shader.type!='BSDF_DIFFUSE':
         return None
     node=source(shader.inputs['Color'])
+    paint=None
     for _ in range(6):
         if not node or node.mute:
             return None
@@ -448,7 +449,8 @@ def diffuse_curve(material, random_value):
         factor=source(node.inputs[0])
         overlay=source(node.inputs[7])
         if node.blend_type=='OVERLAY' and overlay and overlay.type=='ATTRIBUTE':
-            # Retain the base pattern without baking mesh-dependent vertex paint.
+            if not node.inputs[0].is_linked and not overlay.mute and overlay.attribute_type=='GEOMETRY':
+                paint=(overlay.attribute_name,node.inputs[0].default_value)
             node=source(node.inputs[6])
             continue
         if node.blend_type!='MIX' or not factor or factor.type!='MATH' or factor.mute:
@@ -480,7 +482,15 @@ def diffuse_curve(material, random_value):
         if not all(scale):
             return None
         transform.invert()
-    return node,tex.image,transform
+    bump=source(shader.inputs['Normal'])
+    height=None
+    if (bump and bump.type=='BUMP' and not bump.mute and
+            source(bump.inputs['Height'])==tex and
+            bump.inputs['Height'].links[0].from_socket.name=='Color' and
+            not any(bump.inputs[k].is_linked for k in ('Strength','Distance','Normal'))):
+        height=(bump.inputs['Strength'].default_value,
+                bump.inputs['Distance'].default_value*(-1 if bump.invert else 1))
+    return node,tex.image,transform,paint,height
 
 
 def apply_rgb_curve(node,rgb):
@@ -526,7 +536,12 @@ def pack_window(path, windows):
         power=area*sum(x*y for x,y in zip(lamp[12:15],(.2126,.7152,.0722)))
         if power>peak:
             peak,dominant=power,index
-    for j,value in enumerate((-1831,*best[1],*best[2],dominant)):
+    metadata=[-1831,*best[1],*best[2],dominant]
+    if len(lines)>=8:
+        suns=[(sum(float(v) for v in row.split()[12:15]),index)
+              for index,row in enumerate(lines[1:],1) if float(row.split()[3]) in (2,6)]
+        metadata.append(max(suns,default=(0,0))[1])
+    for j,value in enumerate(metadata):
         idx=3+j//2
         fields=lines[idx].split()
         col=7+4*(j%2)
@@ -536,3 +551,75 @@ def pack_window(path, windows):
         lines[idx]=' '.join(fields)
     path.write_text('\n'.join(lines)+'\n')
     return True
+
+
+def bake_detail(rgb, raw, mesh, slot, vertices, transform, paint, height):
+    # Rasterize loop colors in the same transformed UV space as the sampled
+    # color map. Wrapped or overlapping islands share texels; last face wins.
+    h,w=rgb.shape[:2]
+    uv=mesh.uv_layers.active.data
+    attr=mesh.color_attributes.get(paint[0]) if paint else None
+    if attr and attr.domain not in ('POINT','CORNER'):
+        attr=None
+    if not attr and not height:
+        return rgb
+    result=rgb.copy()
+    if height:
+        slope=raw@np.array([.2126,.7152,.0722],dtype='f')
+        dx=(np.roll(slope,-1,1)-np.roll(slope,1,1))*(.5*w*height[1])
+        dy=(np.roll(slope,-1,0)-np.roll(slope,1,0))*(.5*h*height[1])
+        atlas=np.zeros((h*2,w*2,3),dtype='<f4')
+        atlas[:h,w:,1:]=.5
+        atlas[:h,:w,0]=1
+    for tri in mesh.loop_triangles:
+        if tri.material_index!=slot:
+            continue
+        points=[transform@Vector((*uv[i].uv,0)) for i in tri.loops]
+        xy=np.array([(t.x*w-.5,t.y*h-.5) for t in points])
+        a,b,c=xy
+        u,v=b-a,c-a
+        det=u[0]*v[1]-u[1]*v[0]
+        if abs(det)<1e-9 or not np.isfinite(xy).all():
+            continue
+        x0,y0=np.ceil(xy.min(0)).astype(int)
+        x1,y1=np.floor(xy.max(0)).astype(int)
+        if x1<x0 or y1<y0 or (x1-x0+1)*(y1-y0+1)>4*w*h:
+            continue
+        row,col=np.ogrid[y0:y1+1,x0:x1+1]
+        du=((col-a[0])*v[1]-(row-a[1])*v[0])/det
+        dv=((row-a[1])*u[0]-(col-a[0])*u[1])/det
+        inside=(du>=0)&(dv>=0)&(du+dv<=1)
+        j,i=np.nonzero(inside)
+        if not len(i):
+            continue
+        x,y=(i+x0)%w,(j+y0)%h
+        if attr:
+            ids=tri.loops if attr.domain=='CORNER' else tri.vertices
+            ca,cb,cc=np.array([attr.data[k].color[:3] for k in ids])
+            ink=ca+du[j,i,None]*(cb-ca)+dv[j,i,None]*(cc-ca)
+            base=rgb[y,x]
+            overlay=np.where(base<.5,2*base*ink,1-2*(1-base)*(1-ink))
+            result[y,x]=base+paint[1]*(overlay-base)
+        if height:
+            # Express the physical surface derivatives in the tangent frame.
+            p,q,r=(vertices[k] for k in tri.vertices)
+            U=((q-p)*v[1]-(r-p)*u[1])*(w/det)
+            V=((r-p)*u[0]-(q-p)*v[0])*(h/det)
+            if U.length<1e-8:
+                continue
+            skew=U.normalized().dot(V)
+            span=(V-U.normalized()*skew).length
+            if span<1e-8:
+                continue
+            sx=dx[y,x]/U.length
+            sy=(dy[y,x]-skew*sx)/span
+            nz=1/np.sqrt(1+sx*sx+sy*sy)
+            strength=min(1,max(0,height[0]))
+            z=1-strength+strength*nz
+            t=-strength*nz/np.sqrt(z*z+(strength*nz)**2*(sx*sx+sy*sy))
+            atlas[y,x+w,1]=.5+.5*t*sx
+            atlas[y,x+w,2]=.5+.5*t*sy
+    if height:
+        atlas[h:,:w]=result
+        return atlas
+    return result

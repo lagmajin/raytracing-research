@@ -161,7 +161,7 @@ def texture(m):
                  and n.image.name not in ('checker','base_paintedPlasterWall.jpg')),None)
 
 
-def write_map(image,path,grain,curve=None):
+def write_map(image,path,grain,curve=None,detail_args=None):
     w,h=image.size
     data=np.empty(w*h*4,dtype=np.float32)
     image.pixels.foreach_get(data)
@@ -171,7 +171,11 @@ def write_map(image,path,grain,curve=None):
         rgb=linear_rgb(image,rgb)
     if curve:
         from blender_studio import apply_rgb_curve
+        raw=rgb
         rgb=apply_rgb_curve(curve,rgb)
+        if detail_args:
+            from blender_studio import bake_detail
+            rgb=bake_detail(rgb,raw,*detail_args)
     if grain:
         # Increase variation in linear reflectance without tinting neutral grain.
         mean=rgb.mean((0,1),dtype=np.float64).astype(np.float32)
@@ -395,13 +399,17 @@ with ExitStack() as stack:
                     from blender_studio import diffuse_curve
                     mapped=diffuse_curve(m,(inst.random_id & 0xffffffff)/4294967296.)
                     if mapped:
-                        curve,image,uv_transform=mapped
-                        key=('curve',curve.as_pointer())
+                        curve,image,uv_transform,paint,height=mapped
+                        detail_args=None
+                        if paint or height:
+                            detail_args=(mesh,len(slots),verts,uv_transform,paint,height)
+                        key=('curve',curve.as_pointer(),mesh.as_pointer() if detail_args else None,
+                             len(slots) if detail_args else None,tuple(matrix.to_scale()) if height else None)
                         if key not in converted:
-                            tag='mapCurve'+str(len(converted))
+                            tag=('mapStudio' if height else 'mapCurve')+str(len(converted))
                             converted[key]=tag
                             path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
-                            write_map(image,path,False,curve)
+                            write_map(image,path,False,curve,detail_args)
                             print('material',tag,'diffuse 1 1 1',file=out)
                             print('albedo-map',tag,path.name,file=out)
                             mappings[tag]=[uv_transform]
