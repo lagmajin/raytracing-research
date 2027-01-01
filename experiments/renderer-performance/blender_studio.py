@@ -338,6 +338,40 @@ def transmission_image(sock,size):
     return np.clip(v+fac*(1-2*v),0,1)
 
 
+def diffuse_gloss_mix(surface, path, size, box):
+    """Image diffuse plus a constant neutral isotropic glossy closure."""
+    if surface.mute or surface.inputs[0].is_linked:
+        return False
+    a,b=map(source,surface.inputs[1:3])
+    if not a or not b or a.mute or b.mute:
+        return False
+    f=surface.inputs[0].default_value
+    if b.type=='BSDF_DIFFUSE':
+        a,b,f=b,a,1-f
+    if a.type!='BSDF_DIFFUSE' or b.type!='BSDF_GLOSSY' or not 0<f<1:
+        return False
+    if any(b.inputs[k].is_linked for k in ('Color','Roughness','Anisotropy')):
+        return False
+    rgb=b.inputs['Color'].default_value[:3]
+    tex=source(a.inputs['Color'])
+    if (max(rgb)-min(rgb)>1e-6 or b.inputs['Anisotropy'].default_value!=0
+            or not tex or tex.type!='TEX_IMAGE' or tex.mute or not tex.image
+            or tex.inputs['Vector'].is_linked or tex.extension!='REPEAT'
+            or tex.projection!='FLAT' or a.inputs['Roughness'].is_linked
+            or a.inputs['Roughness'].default_value!=0):
+        return False
+    atlas=np.zeros((2*size,2*size,3),dtype='<f4')
+    atlas[size:,:size]=image_pixels(tex,size,box)
+    atlas[:size,:size]=[b.inputs['Roughness'].default_value,f,0]
+    # Reserve a GB pair outside the tangent normal disk, distinct
+    # from the all-zero sentinel. Blue carries the neutral gloss.
+    atlas[:size,size:]=[1,0,.025+.30*rgb[0]]
+    with path.open('wb') as fp:
+        fp.write(f'PF\n{2*size} {2*size}\n-1.0\n'.encode())
+        atlas.clip(0,1).tofile(fp)
+    return True
+
+
 def studio_map(material,path,size=512,guides=None,tag=None,transmission=False,box=False):
     if size not in (512,1024,2048):
         raise ValueError('unsupported Studio tile size')
@@ -348,6 +382,8 @@ def studio_map(material,path,size=512,guides=None,tag=None,transmission=False,bo
     output=next((n for n in nodes if n.type=='OUTPUT_MATERIAL' and n.is_active_output
                  and n.target in ('ALL','CYCLES')),None)
     surface=source(output.inputs['Surface']) if output else None
+    if surface and surface.type=='MIX_SHADER' and diffuse_gloss_mix(surface,path,size,box):
+        return True
     p=surface if surface and surface.type=='BSDF_PRINCIPLED' else next(
         (n for n in nodes if n.type=='BSDF_PRINCIPLED'),None)
     if not p:

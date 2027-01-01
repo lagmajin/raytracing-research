@@ -1017,11 +1017,14 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
         if(hi.x<lo.x || hi.y<lo.y || hi.z<lo.z) return;
         center=mask*z+.5*(lo+hi);
         halfSize=.5*(hi-lo);
-        float r2=dot(center,center);
         float area=4.0*dot(halfSize,halfSize.yzx);
-        if(abs(z)<1e-4 || area<=0.0 || dot(n,center)<=0.0) return;
-        float q=min(.375,.5*area*abs(z)*dot(n,center)/(r2*r2));
-        if(q<.005) return;
+        if(abs(z)<1e-4 || area<=0.0 || dot(n,center)+dot(abs(n),halfSize)<=0.0) return;
+        // Integrate the cosine over the visible hemisphere of the opening.
+        // A center below the horizon does not rule out an illuminated corner.
+        V edgeA=2.0*halfSize*mask.yzx, edgeB=2.0*halfSize*mask.zxy;
+        float projected=wfProjectedMass(center-.5*(edgeA+edgeB),edgeA,edgeB,n);
+        float q=min(.375,projected*.318309886);
+        if(!(q>.005)) return;
         // Orient the sampling rectangle towards the receiver. Its angular
         // density must also be evaluated on the cosine branch for MIS.
         // Split the clipped u interval at zero tangent slope. Normalize the
@@ -3151,6 +3154,15 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 uint lobeSeed=seed^0x829e8a45u;
                 finish=wfRand(lobeSeed)<metal ? 3u : 0u;
                 if(finish==3u) skin=0.0;
+                if(transmission.x<=-1.0) {
+                    // The lobe probability already accounts for the Mix factor.
+                    // A plain Glossy closure has constant color, not metal F0.
+                    if(finish==3u) {
+                        tint=V(1,1,1)*(-1.0-transmission.x);
+                        metal=-1.0;
+                    }
+                    transmission.x=0.0;
+                }
                 if(dot(axis,-d.xyz)>.01 && dot(axis,n)>.0) n=axis;
 #ifdef WF_STUDIO_TRANSMISSION
                 // Sample transmission only on the non-metallic branch.
@@ -3614,7 +3626,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     if(bounce>0u && lightCount>=7u) {
                                         float sun=wfLoad(studioBase+26u).w;
                                         dominant=uint(max(0.0,sun-1.0));
-                                        mass=sun>0.0 && dominant<lightCount ? (bounce>1u ? .125 : .0625) : 0.0;
+                                        mass=0.0;
+                                        if(sun>0.0 && dominant<lightCount) {
+                                            V sunDir=wfLoad(studioBase+1u+4u*dominant).xyz;
+                                            // Prefer sun-facing diffuse vertices, with a uniform tail.
+                                            float cosine=max(0.0,dot(n,sunDir));
+                                            mass=finish==0u ? .25*cosine : .0625;
+                                        }
                                     }
                                     k=pick<mass ? dominant : min(lightCount-1u,uint(max(0.0,pick-mass)*float(lightCount)/(1.0-mass)));
                                     total=float(lightCount);

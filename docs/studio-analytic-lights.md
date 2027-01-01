@@ -32,6 +32,64 @@ export is needed. No change to the sun's strength, exposure or color.
   image-driven bump are baked as described below. The sampled desk surfaces use
   diffuse closures, so no extra specular coat was added.
 
+### Projected window selection and Blender diffuse/glossy mixtures
+
+Use the fresh export and Resident settings below. The 512 spp Classroom
+images use the same frame, view and independent 1024 spp linear reference
+as a962b3f. GPU times exclude scene conversion, startup, saving and OIDN.
+The original and new sessions were separate, so timings are descriptive.
+
+* Estimate window selection probability from the hemisphere-clipped
+  projected solid angle divided by pi, capped at .375. The window can
+  contribute when its center is below the surface horizon. Actual
+  visibility is still traced. Use the same mixture PDF for both branches.
+  Secondary diffuse vertices give the sun a bonus of one quarter of its
+  positive incidence cosine while retaining a uniform component. These
+  are proposal heuristics. Clipping can change their expected result.
+  Related reading: [portal-masked environment sampling](https://www.benedikt-bitterli.me/pmems.html).
+  No external code was imported.
+* Preserve constant Mix Shader probabilities for image-based Lambert
+  diffuse and neutral constant isotropic glossy. Use the existing GGX
+  sampler with constant glossy color instead of the varnish tint and
+  view-dependent metal Fresnel. The props tile stores perceptual roughness
+  and glossy probability. Extra R/G = 1/0 with B in [.025,.325] is outside
+  the normal disk and encodes neutral gloss. Re-export and use matching
+  quality shaders. Texture quantization, normal inputs on these closures,
+  multiscatter compensation and missing roughness maps limit equivalence.
+  The floor uses a .02 glossy fraction. Student desks use diffuse shading
+  in the original file. There are no per-scene tint or exposure overrides.
+
+|512 spp|GPU s|Linear RMSE|8-bit MAE raw / CUDA OIDN|Ceiling Y|Desk Y|Window Y|
+|---|---|---|---|---|---|---|
+|Cycles OptiX|not isolated|.01689|2.907 / 2.135|.13597|.11637|.75638|
+|DXR|3.636|.137190|13.839 / 13.757|.10041|.13085|.59509|
+|Vulkan|3.826|.137203|13.846 / 13.765|.10036|.13071|.59506|
+
+Repeat GPU times 3.628 / 3.848 seconds. The floor mixture alone gave
+.137058 / .137072 RMSE. Doubling the projected probability with a .625
+cap worsened it to .139998 / .140013. Halving the projected probability
+and doubling the solar bonus gave .138790 DXR despite brighter windows.
+The retained combination improves window mean Y over both previous
+backends. Ceiling Y improved slightly on DXR but regressed on Vulkan.
+At 48 spp, direct / indirect Y were .128086 / .052264 DXR and
+.128035 / .052251 Vulkan. The low ceiling is not explained by global
+indirect energy alone. LED issue updates 52/32 concern separate
+radiometry experiments. No change to sub1 revision 0015556 was used.
+
+Run python tests/studio_glass_slab.py with both Studio builds for a
+separate near-normal 3-degree FOV air / 2.5 / air slab, black environment
+and unit emitter. 256 square, 64 spp, no absorption or interference.
+For R=((n-1)/(n+1))^2, each additional internal round trip multiplies
+the preceding term by R^2. Compare the finite sum starting at (1-R)^2
+against measured RGB with .002 absolute tolerance for Monte Carlo and
+finite angles. This verifies smooth interfaces only.
+
+|Depth|Theory|DXR|Vulkan|
+|---|---|---|---|
+|3|.666389|.666450|.666450|
+|5|.688870|.689017|.689017|
+|7|.689629|.689781|unsupported by Studio Vulkan deep-walk validation|
+
 ### Blender diffuse limits and UV graphs
 
 Use the guide command above on a fresh export. For the 512 spp test use

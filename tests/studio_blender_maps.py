@@ -70,6 +70,37 @@ def check():
     bpy.data.materials.remove(material)
 
 
+def check_mix():
+    from blender_studio import diffuse_gloss_mix
+    mat = bpy.data.materials.new('test-mix')
+    mat.use_nodes = True
+    tree = mat.node_tree
+    diffuse, glossy, mix, tex = [tree.nodes.new('ShaderNode'+kind) for kind in
+                                 ('BsdfDiffuse','BsdfGlossy','MixShader','TexImage')]
+    tex.image = bpy.data.images.new('swatch', width=8, height=8, float_buffer=True)
+    tex.image.pixels.foreach_set(np.tile(np.array([.2,.4,.6,1],dtype='f'),64))
+    tex.image.update()
+    tree.links.new(tex.outputs[0], diffuse.inputs[0])
+    tree.links.new(diffuse.outputs[0], mix.inputs[1])
+    tree.links.new(glossy.outputs[0], mix.inputs[2])
+    mix.inputs[0].default_value = .2
+    glossy.inputs['Roughness'].default_value = .4
+    glossy.inputs['Color'].default_value = (.8,.8,.8,1)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp)/'mix.pfm'
+        assert diffuse_gloss_mix(mix,path,8,True)
+        with path.open('rb') as fp:
+            for _ in range(3):
+                fp.readline()
+            atlas = np.fromfile(fp,'<f4').reshape(16,16,3)
+        np.testing.assert_allclose(atlas[0,0], [.4,.2,0])
+        np.testing.assert_allclose(atlas[0,8], [1,0,.265])
+        np.testing.assert_allclose(atlas[8,0], [.2,.4,.6])
+        glossy.inputs['Color'].default_value = (1,0,0,1)
+        assert not diffuse_gloss_mix(mix,path,8,True)
+
+
 if __name__ == '__main__':
     check()
+    check_mix()
     print('Studio mapping and linear prefilter passed')

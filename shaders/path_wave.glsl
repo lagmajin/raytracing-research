@@ -215,25 +215,31 @@ vec3 wfSurface(vec4 a,vec3 ray,vec3 ng,out vec3 axis,out uint finish,out float r
         vec3 extra=studioTex(m,uv+.5);
         if(skin>0.) c=mix(c,extra,skin);
         else {
-            transmission.x=extra.r;
+            // A reserved value outside the packed normal disk marks
+            // Blender's constant-weight Diffuse/Glossy Mix Shader.
+            if(extra.r>.999 && extra.g<.001 && extra.b>.01 && extra.b<.34) {
+                transmission.x=-1.0-clamp((extra.b-.025)/.30,0.0,1.0);
+            } else {
+                transmission.x=extra.r;
 #ifdef WF_STUDIO_TRANSMISSION
-            if(extra.r>=.5 && glow.b>3.99) {
-                transmission.x=max(0.0,extra.r-128.0/255.0);
-                transmission.y=clamp(glow.r*.25,0.0,1.0);
-                ior=1.0+glow.g*.5;
-                glow*=0.0;
-            }
+                if(extra.r>=.5 && glow.b>3.99) {
+                    transmission.x=max(0.0,extra.r-128.0/255.0);
+                    transmission.y=clamp(glow.r*.25,0.0,1.0);
+                    ior=1.0+glow.g*.5;
+                    glow*=0.0;
+                }
 #endif
-            if(extra.g+extra.b>0.0 && floatBitsToUint(a.w)!=0xffffffffu) {
-                uint idG=floatBitsToUint(a.w);
-                TriangleData face=triangles[idG];
-                uint j=idG*3u*vertexStrideWords+normalWord+3u;
-                vec2 p=vec2(vertexWords[j],vertexWords[j+1u]);
-                j+=vertexStrideWords;
-                vec2 u=vec2(vertexWords[j],vertexWords[j+1u])-p;
-                j+=vertexStrideWords;
-                vec2 v=vec2(vertexWords[j],vertexWords[j+1u])-p;
-                axis=glassNormal(ng,face.b.xyz-face.a.xyz,face.c.xyz-face.a.xyz,u,v,extra.gb*2.0-1.0);
+                if(extra.g+extra.b>0.0 && floatBitsToUint(a.w)!=0xffffffffu) {
+                    uint idG=floatBitsToUint(a.w);
+                    TriangleData face=triangles[idG];
+                    uint j=idG*3u*vertexStrideWords+normalWord+3u;
+                    vec2 p=vec2(vertexWords[j],vertexWords[j+1u]);
+                    j+=vertexStrideWords;
+                    vec2 u=vec2(vertexWords[j],vertexWords[j+1u])-p;
+                    j+=vertexStrideWords;
+                    vec2 v=vec2(vertexWords[j],vertexWords[j+1u])-p;
+                    axis=glassNormal(ng,face.b.xyz-face.a.xyz,face.c.xyz-face.a.xyz,u,v,extra.gb*2.0-1.0);
+                }
             }
         }
 #endif
