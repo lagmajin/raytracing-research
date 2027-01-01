@@ -2930,9 +2930,13 @@ int main(int argc,char** argv) {
             }
             std::cerr<<"studio_lanes="<<laneMode<<"\n";
         }
+        const bool splitMaterial=pathWave && std::getenv("RT_STUDIO_SPLIT_MATERIAL");
+        if(splitMaterial && (!qualityStudio || (pathFlags&(2u|8192u)) || localStudy.route || localStudy.mask ||
+            byDepth || preFiber || treeLinks || laneMode || study))
+            throw std::runtime_error("Split materials require local qualityglass base");
         const bool primaryOnly=localStudy.route==11 || localStudy.route==12 || localStudy.route==18;
         if(pathWave) shader=loadComputeBinary(pathPrefix+(laneMode==5 ? "" : lanePrefix)+
-            ((primaryOnly || localStudy.tiledRays() || localStudy.route==32 || localStudy.route==33 || localStudy.route>=36) ? "d"+std::to_string(localStudy.route) : std::string(preFiber?"h0":"0")));
+            ((primaryOnly || localStudy.tiledRays() || localStudy.route==32 || localStudy.route==33 || localStudy.route>=36) ? "d"+std::to_string(localStudy.route) : std::string(preFiber?"h0":"0"))+(splitMaterial?".split":""));
         pso::Entry cacheEntry;
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
@@ -3034,7 +3038,7 @@ int main(int argc,char** argv) {
             }
         }
         ComPtr<ID3D12PipelineState> pathStages[4];
-        if(pathWave) for(unsigned j=0;j<(byDepth?4u:localStudy.mask?3u:2u);++j) {
+        if(pathWave) for(unsigned j=0;j<(byDepth?4u:(splitMaterial || localStudy.mask)?3u:2u);++j) {
             std::string key=std::to_string(j+1);
             if(j==2 && localStudy.mask) key="r7";
             if(j==1 && preFiber) key="h2";
@@ -3051,7 +3055,7 @@ int main(int argc,char** argv) {
                 else if(localStudy.route==21 || localStudy.route==22 || localStudy.route==24 || localStudy.route==27 || localStudy.route==28 || localStudy.route==30 || localStudy.route==34 || localStudy.route==35 || localStudy.route>=36) key="1";
             }
             if(localStudy.route>=51 && j==0) key="r"+std::to_string(localStudy.route);
-            auto code=loadComputeBinary(pathPrefix+(j==0 ? lanePrefix : "")+key);
+            auto code=loadComputeBinary(pathPrefix+(j==0 ? lanePrefix : "")+key+(splitMaterial?".split":""));
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature=rootSig.Get();
             desc.CS={code.data(),code.size()};
@@ -3646,6 +3650,11 @@ int main(int argc,char** argv) {
                             group.pGlobalBarriers=&dependency;
                             enhanced->Barrier(1,&group);
                         } else d.uavBarrier();
+                        if(splitMaterial && step%3==1) {
+                            d.list->SetPipelineState(pathStages[2].Get());
+                            d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                            d.uavBarrier();
+                        }
                         if(localStudy.route==53 && step%3!=2) {
                             if(sampleQuery && !timingFrames && frame+1==studioSequence.count && strideTiming>1)
                                 d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+5*(step/3)+2*(step%3)+1);

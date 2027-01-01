@@ -1193,6 +1193,11 @@ public:
                             uint32_t rows=j%3==2 ? sampling_.localStudy.rows : 8;
                             vkCmdDispatch(command,(width_+7)/8,(height_+rows-1)/rows,1);
                         }
+                        if(splitMaterial_ && j%3==1) {
+                            vkCmdPipelineBarrier(command,traceStages(),traceStages(),0,1,&stage,0,nullptr,0,nullptr);
+                            vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pathStages_[2]);
+                            vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+                        }
                         if(sampling_.localStudy.route==53 && j%3!=2) {
                             vkCmdPipelineBarrier(command,traceStages(),traceStages(),0,1,&stage,0,nullptr,0,nullptr);
                             if(studioPool_ && !timingFrames_ && frame+1==sequence_.count)
@@ -2962,7 +2967,14 @@ private:
             vkUpdateDescriptorSets(device_, bindingCount, writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(std::getenv("RT_GRID_WAVE") ? std::getenv("RT_GRID_WAVE") : shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))+((sampling_.pathOptions&8192u) && std::string_view(wave_studio::suffix(sampling_.pathOptions))==".wave.qualityglass" ? ".counts" : "")+(vtHost_.buffer ? ".ray32.vt" : sampling_.packedVertices ? ".ray32" : "")).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles,sampling_.poseTriangles!=0);
+        splitMaterial_=sampling_.pathWave && std::getenv("RT_STUDIO_SPLIT_MATERIAL");
+        if(splitMaterial_ && (std::string_view(wave_studio::suffix(sampling_.pathOptions))!=".wave.qualityglass" ||
+           (sampling_.pathOptions&(2u|8192u)) || sampling_.localStudy.route || sampling_.localStudy.mask ||
+           sampling_.byDepth || sampling_.preFiber || sampling_.treeLinks || sampling_.studioSM || sampling_.studioWave ||
+           sampling_.studioClusters || sampling_.studioPartition || sampling_.studioBallot || vtHost_.buffer ||
+           std::getenv("RT_GRID_WAVE")))
+            throw std::runtime_error("Split materials require local qualityglass base");
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(std::getenv("RT_GRID_WAVE") ? std::getenv("RT_GRID_WAVE") : shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))+((sampling_.pathOptions&8192u) && std::string_view(wave_studio::suffix(sampling_.pathOptions))==".wave.qualityglass" ? ".counts" : "")+(vtHost_.buffer ? ".ray32.vt" : sampling_.packedVertices ? ".ray32" : "")+(splitMaterial_?".split":"")).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles,sampling_.poseTriangles!=0);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -3099,14 +3111,18 @@ private:
             vkCheck(result,"timing reference pipeline");
         }
         if(sampling_.pathWave) {
-            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4},{85,20,4},{86,24,4},{87,28,4},{88,32,4},{113,36,4},{114,40,4},{115,44,4}};
-            uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0,primaryOnly?0u:sampling_.localStudy.route,8,std::getenv("RT_STUDIO_WRAP_ONCE")?1u:0u,std::getenv("RT_STUDIO_FLAT_MATERIAL")?1u:0u};
-            VkSpecializationInfo waveInfo{12,waveEntries,sizeof(values),values};
+            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4},{85,20,4},{86,24,4},{87,28,4},{88,32,4},{113,36,4},{114,40,4},{115,44,4},{116,48,4}};
+            // StudioDelta only changes RGB. The count and daylight metadata
+            // remain invariant over this pipeline's lifetime.
+            const bool fixedDaylight=std::getenv("RT_STUDIO_DAYLIGHT_PSO") && sampling_.studio.size()>43 &&
+                sampling_.studio[0]>=6.f && sampling_.studio[43]==-1831.f;
+            uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0,primaryOnly?0u:sampling_.localStudy.route,8,std::getenv("RT_STUDIO_WRAP_ONCE")?1u:0u,std::getenv("RT_STUDIO_FLAT_MATERIAL")?1u:0u,fixedDaylight ? unsigned(sampling_.studio[0]) : 0u};
+            VkSpecializationInfo waveInfo{13,waveEntries,sizeof(values),values};
             pipelineInfo.stage.pSpecializationInfo=&waveInfo;
-            for(unsigned i=0;i<(sampling_.byDepth?4u:sampling_.localStudy.mask?3u:2u);++i) {
+            for(unsigned i=0;i<(sampling_.byDepth?4u:(splitMaterial_ || sampling_.localStudy.mask)?3u:2u);++i) {
                 if(i==2 && sampling_.localStudy.mask) values[8]=7;
                 values[9]=i==1 ? sampling_.localStudy.rows : 8;
-                values[4]=i==1 ? 2 : 1;
+                values[4]=splitMaterial_ && i==2 ? 3 : i==1 ? 2 : 1;
                 values[7]=sampling_.byDepth && i!=1 ? (i==0?1:i) : 0;
                 const auto stageStart=pso::Clock::now();
                 vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&pathStages_[i]),"Wavefront stage");
@@ -3253,6 +3269,7 @@ private:
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     Buffer tileReport_;
     VkPipeline ticketStage_{};
+    bool splitMaterial_=false;
     VkPipeline pathStages_[4]{};
     VkQueryPool timestampPool_ = VK_NULL_HANDLE;
     VkShaderModule shader_ = VK_NULL_HANDLE;

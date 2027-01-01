@@ -92,6 +92,35 @@ float3 studioTex(uint layer,float2 uv,bool glassVector) {
 }
 #elif defined(RT_CHECKER)
 float3 studioTex(uint layer,float2 uv,bool glassVector) {
+#ifdef WF_TEST_NEIGHBOR
+    uint w,h,layers;
+    checkerTexture.GetDimensions(w,h,layers);
+    float2 pos=frac(uv)*float2(w,h)-.5;
+    int2 q=int2(floor(pos));
+    // Keep hardware filtering for wrap/clamp boundaries.
+    if(all(q>=0) && all(q+1<int2(w,h))) {
+        int2 first=WaveReadLaneFirst(q);
+        uint firstLayer=WaveReadLaneFirst(layer);
+        float3 texels[4];
+        [unroll] for(uint j=0;j<4;j++) {
+            int2 xy=q+int2(j&1,j>>1);
+            int2 rel=xy-first;
+            bool reuse=layer==firstLayer && all(rel>=0) && all(rel<=1);
+            float3 value=0;
+            if(!reuse || WaveIsFirstLane()) value=checkerTexture.Load(int4(xy,layer,0)).rgb;
+            texels[j]=value;
+        }
+        float3 taps[4];
+        [unroll] for(uint t=0;t<4;t++) taps[t]=WaveReadLaneFirst(texels[t]);
+        [unroll] for(uint k=0;k<4;k++) {
+            int2 rel=q+int2(k&1,k>>1)-first;
+            if(layer==firstLayer && all(rel>=0) && all(rel<=1))
+                texels[k]=taps[rel.x+2*rel.y];
+        }
+        float2 f=frac(pos);
+        return lerp(lerp(texels[0],texels[1],f.x),lerp(texels[2],texels[3],f.x),f.y);
+    }
+#endif
     return checkerTexture.SampleLevel(checkerSampler,float3(uv,layer),0).rgb;
 }
 #endif

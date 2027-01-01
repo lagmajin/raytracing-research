@@ -348,3 +348,109 @@ for this workload. Leave defaults unchanged across devices and scenes.
 DXR had no win. SPECIAL has a small Vulkan image delta and no proven
 advantage over SHARE. BOUND alone did not yield a meaningful gain.
 Sub1 main 63cb3cd5 and latest issue lists checked, no new dependency.
+
+## Matched selection controls, separate dispatches and adjacent UVs
+
+Reference: f1ee485. Same RTX 4070 Ti, Classroom 1920 x 1080,
+seed 42, depth 5, 32 x 16 spp, median of three resident draws per API.
+Separate 16-spp batches use the existing renderer, no changes to scene
+or output transform. No diagnostic film is used for beauty comparisons.
+See [pbrt light sampling](https://pbr-book.org/4ed/Light_Sources/Light_Sampling)
+and its [power and BVH samplers](https://github.com/mmp/pbrt-v4/blob/b606ad9939ba076952c99e3a1a3e0a5d10f37fd9/src/pbrt/lightsamplers.cpp).
+Static probability factors can be precomputed. Replacing a conditional
+distribution by a fixed power table would change the estimator's samples.
+No external source code imported.
+
+### Timing controls
+
+UNIFORM uses the same diagnostic accumulation as PICK, but consumes the
+uniform index and uniform weights. The difference estimates the incremental
+cost of importance selection, not the duration of a single instruction.
+Use --stages in separate builds as above. PICK_CDF uses the precomputed
+fixed component and still writes the diagnostic film.
+
+| Median GPU shade ms | DXR | Vulkan |
+|---|---:|---:|
+| UNIFORM | 2955.87 | 2414.20 |
+| PICK | 3064.84 | 2634.65 |
+| PICK minus UNIFORM | 108.97 | 220.45 |
+| PICK_CDF | 3044.35 | 2624.17 |
+
+The earlier 167/419 ms difference from NOEYE also included generating the
+uniform draw and writing the diagnostic image. Matching this work reduces
+the apparent API gap, but cannot isolate memory stalls or register pressure.
+The static distribution helped the diagnostic shader slightly without
+improving the full estimator.
+
+### Experiments
+
+* Configure RT_DXR_SHADE_STUDY or RT_VULKAN_SHADE_STUDY to CDF for
+  a group-shared precomputed two-level PMF. Secondary glossy receivers
+  with a valid directional source have a fixed 1/8 point mass plus a
+  uniform tail. Preserve both intervals for the dominant source and
+  use the full mixture probability. Primary, diffuse and other cases
+  keep the receiver-dependent distribution.
+* NEIGHBOR is an opt-in study inspired by [collaborative filtering](https://research.nvidia.com/labs/rtr/publication/akeninemoller2025collaborative/).
+  Vulkan reuses four adjacent packed texels from one subgroup leader when
+  addresses match. DXR shares overlapping bilinear footprints within a
+  wave. Manual FP32 interpolation inside the image does not bit-match
+  hardware filtering. Texture edges still use the original DXR sampler.
+* With both studies OFF, build rt_split_material_dxr and
+  rt_split_material_vk in addition to the corresponding native targets.
+  Pass --split-material to studio_visibility.py with base visibility.
+  Split binaries have distinct .split names. Phase zero writes immutable
+  pixel classes. Two independently compiled shading pipelines run for
+  native surface bins 0-2 and the remaining delta/emissive bin. Only
+  the owning lane can set its shadow flag. This avoids queue collisions
+  but launches two full grids per bounce and loses prior compaction.
+  Local Studio qualityglass only. No per-material-ID asset assumptions.
+  The first environment-only launch was excluded because render.py
+  sanitizes RT_ variables. Reran through the explicit Resident option.
+* --daylight-pso requests Vulkan specialization constant 116 from the
+  uploaded light count when the daylight record marker is present.
+  Otherwise the generic pipeline is used. Studio edits change RGB while
+  preserving these fields. A topology change requires a new session.
+
+| Production GPU ms | DXR | Vulkan |
+|---|---:|---:|
+| OFF | 5241.21 | 4887.52 |
+| CDF | 5280.72 | 4919.48 |
+| NEIGHBOR | 5600.91 | 5635.87 |
+| Separate dispatches | 5546.68 | 5272.69 |
+
+CDF and separate dispatches were bit-identical to OFF. NEIGHBOR changed
+2043941 DXR and 832985 Vulkan pixels with linear RGB RMSE 0.000829
+and 0.0000174 respectively vs OFF. None of these three improved the
+full draw. Keep disabled. Grouped runs, no equal-time quality claim.
+
+### Vulkan daylight specialization
+
+With the same specialization-capable SPIR-V, generic 4826.39 vs
+specialized 4750.13 ms (1.58% shorter). Reversing order gave 4932.10
+vs 4695.62 ms (4.79% shorter). Identical PFM hashes in both comparisons.
+The PICK diagnostic shade stage dropped from 2634.65 to 2398.66 ms.
+The ability to eliminate unused proposal branches and specialize the
+count is material here, but the diagnostic is even cheaper than the
+uniform control. It cannot be interpreted as negative sampling time or
+proof of a particular driver stall. Retain as a Vulkan opt-in pending
+more scenes. No DXR default change.
+
+### Classroom material parity follow-up
+
+Saved Cycles 1024 spp HDR reference RMSE rounds to 0.113807 DXR and
+0.113801 Vulkan. The following are display-space diagnostics, not
+radiometric measurements. Standard, OIDN, 512 spp, top-left origin,
+half-open regions. CPU Blender camera ray queries identify the materials.
+
+| Region | Cycles RGB | DXR RGB | Vulkan RGB |
+|---|---|---|---|
+| Bag flap [748,770) x [501,511) | 118,79,53 | 139,94,68 | 139,94,68 |
+| Stand [737,742) x [610,628) | 49,25,19 | 45,18,8 | 61,48,47 |
+
+At (758,506) suitCase_leather mixes diffuse and glossy with an image
+and attribute. At (739,627) suitCoat_darkWood uses a ramp, image and
+bump, and the exporter logs a varnish conversion. At (756,517)
+suitCase_metal uses two maps, brightness/contrast, bump and glossy.
+The response mismatch predates the optimization. Compare material
+evaluation before lighting, including UV, attributes and roughness,
+before assigning the discrepancy to any one node. No asset-specific fix.

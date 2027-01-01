@@ -73,6 +73,7 @@ bool wfProxyHit(vec3 o,vec3 d,float low,float high,out vec4 h,out vec4 a,out uin
     a=vec4(rayQueryGetIntersectionBarycentricsEXT(q,true),uintBitsToFloat(mid),uintBitsToFloat(index));
     return true;
 }
+layout(constant_id=116) const uint wfDaylightCount=0u;
 layout(constant_id=115) const bool WF_FLAT_MATERIAL=false;
 layout(constant_id=114) const bool WF_WRAP_ONCE=false;
 #if defined(WF_NTC) || defined(WF_RGB8)
@@ -104,7 +105,19 @@ vec3 studioTex(MaterialData m,vec2 uv) {
         uint idx=uint(q.y*dim.x+q.x);
 #endif
 #ifdef WF_RGB8
+#ifdef WF_TEST_NEIGHBOR
+        // Four adjacent RGBA8 texels occupy one storage word. Broadcast
+        // the packed bits, not the UV-dependent filtered value.
+        uint addr=m.textureOffset+idx/4u;
+        uint first=subgroupBroadcastFirst(addr);
+        bool owner=subgroupBallotFindLSB(subgroupBallot(true))==gl_SubgroupInvocationID;
+        uvec4 blockBits=uvec4(0);
+        if(addr!=first || owner) blockBits=floatBitsToUint(readTexel(addr));
+        uvec4 commonTexels=subgroupBroadcastFirst(blockBits);
+        c[j]=unpackUnorm4x8((addr==first ? commonTexels : blockBits)[idx&3u]).xyz;
+#else
         c[j]=unpackUnorm4x8(floatBitsToUint(readTexel(m.textureOffset+idx/4u)[idx&3u])).xyz;
+#endif
 #else
         uint pairBits=floatBitsToUint(readTexel(m.textureOffset+idx/8u)[(idx>>1u)&3u]);
         uint z=(pairBits>>((idx&1u)*16u))&65535u;

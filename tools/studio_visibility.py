@@ -9,11 +9,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'apps/ray_studio'))
 from resident import Resident
 
 
-def measure(scene, output, api, variant, stages=False):
+def measure(scene, output, api, variant, stages=False, split_material=False, daylight_pso=False):
     counters = variant.endswith('-counts')
     mode = variant.removesuffix('-counts')
     opts = dict(backend=api, depth=5, visibility='' if mode == 'base' else mode,
-                visibility_counts=counters, stage_timing=stages)
+                visibility_counts=counters, stage_timing=stages, split_material=split_material, daylight_pso=daylight_pso)
     renderer = Resident()
     try:
         renderer.begin(scene.resolve(), opts, (api, variant), 16)
@@ -56,7 +56,9 @@ if __name__ == '__main__':
                                                         'distance-counts','correct-counts','both-counts',
                                                         'early','neeat','combined','early-counts','neeat-counts','combined-counts',
                                                         'tile','occlusion','auto','all','tile-counts','occlusion-counts','auto-counts','all-counts'])
+    parser.add_argument('--split-material', action='store_true', help='Use the dedicated surface and delta/emitter pipelines')
+    parser.add_argument('--daylight-pso', action='store_true', help='Specialize Vulkan light selection for supported daylight records')
     args = parser.parse_args()
     args.output.mkdir(exist_ok=True, parents=True)
     for variant in args.variants:
-        measure(args.scene, args.output, args.api, variant, args.stages)
+        measure(args.scene, args.output, args.api, variant, args.stages, args.split_material, args.daylight_pso)

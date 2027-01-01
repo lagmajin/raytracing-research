@@ -99,6 +99,11 @@ uint wfPack(float a,float b){return packHalf2x16(vec2(a,b));}
 vec2 wfUnpack(uint x){return unpackHalf2x16(x);}
 #define W2 vec2
 #endif
+#ifdef WF_TEST_CDF
+// One static conditional distribution per group. x = one-based sun,
+// y = dominant PMF times count, z = other PMF times count, w = count.
+WF_SHARED F wfGlossPmf;
+#endif
 WF_SHARED uint wfStart;
 WF_SHARED uint wfNext;
 uint wfOct(V n) {
@@ -2194,6 +2199,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     sampleNo&=255u;
     uint i=base+lane;
     uint phase=uint(WF_PHASE);
+#ifdef WF_TEST_SPLIT
+    if(phase==3u) phase=1u;
+#endif
     bool words=WF_ROUTE==51 || WF_ROUTE==52 || WF_ROUTE==54;
     if(WF_ROUTE==53 && step>=65536u) {
         wfProfileSort(base,lane,size,forceSort);
@@ -2811,6 +2819,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             }
         }
     } else {
+#ifdef WF_TEST_SPLIT
+        // Read immutable per-pixel class tags. Each material PSO owns
+        // disjoint pixels, even when the previous one wrote a shadow ray.
+        if(live) live=wfIndex(6u*size+i,phase==2u ? 1u : 0u)==
+            (uint(WF_PHASE)==3u ? 2u : 1u);
+#else
         if(!worldQueue) {
             // Shadow workers can consume half a queue or two independent queues.
             uint tile=phase==2u ? i&~63u : base;
@@ -2833,6 +2847,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             if(live && queued!=65u) i=bits(wfLoad(6u*size+i).x);
             }
         }
+#endif
 #ifdef WF_SM
         wfRecordSM(phase,live);
 #endif
@@ -3243,6 +3258,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             WF_SYNC;
         }
 #endif
+#ifdef WF_TEST_CDF
+        if(lane==0u && studio) {
+            float count=wfLoad(studioBase).x;
+            float sun=count>=7.0 ? wfLoad(studioBase+26u).w : 0.0;
+            wfGlossPmf=F(sun,.875+.125*count,.875,count);
+        }
+        WF_SYNC;
+#endif
         // Local queues overwrite their input. Global streams use disjoint words.
         if(!stream && !words) {
 #ifdef WF_DX
@@ -3281,6 +3304,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
             V geometric=n;
             V tint=wfSurface(attr,d.xyz,n,axis,finish,rough,kind,ior,glow,skin,metal,transmission);
+#ifdef WF_TEST_SPLIT
+            // Native surface bins 0..2 all use the non-delta BSDF.
+            if(uint(WF_PHASE)==1u) kind=0u;
+#endif
 #ifndef WF_EMISSION_NO_HISTORY
             if(studio && bounce==1u && wfResearch()==0u)
                 wfEmissionFeedback(studioBase,size,i,sampleNo,d.xyz,hit.w,glow);
@@ -3655,6 +3682,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         wfStore(j+2u*size,F(nextDir,1));
                     }
                     uint lightCount=studio ? uint(wfLoad(studioBase).x) : wfLights();
+#ifndef WF_DX
+                    if(studio && wfDaylightCount>0u) lightCount=wfDaylightCount;
+#endif
 #ifdef WF_TERMINAL_EMISSION
                     // The final trace is only for emitter hits. Supply one
                     // extra vertex, retaining the original NEE depth.
@@ -3807,6 +3837,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             // Give every emitter positive support even at grazing angles.
                             float treeMode=wfLoad(studioBase).w;
                             bool daylight=lightCount>=6u && wfLoad(studioBase+10u).w==-1831.0;
+#ifndef WF_DX
+                            // Eliminate the generic Light Tree and streaming
+                            // loops at pipeline creation, before register allocation.
+                            if(wfDaylightCount>0u) daylight=true;
+#endif
                             bool tree=treeMode>0.0 && !daylight;
                             uint trials=!daylight && treeMode==1.0 && samples<=8u ? 2u : 1u;
                             uint selectedLight=0u;
@@ -3820,6 +3855,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     v=wfRand(uvSeed)+float(sampleNo)*.324717957;
                                     u-=floor(u); v-=floor(v);
                                 }
+#ifdef WF_TEST_UNIFORM
+                                // Match PICK's diagnostic film traffic with a uniform draw.
+                                wfAcc(i,V(float(k),1.0,float(lightCount)));
+                                continue;
+#endif
                                 float total=0.0, chosen=0.0;
                                 if(tree) {
                                     uint root=studioBase+1u+4u*lightCount;
@@ -3871,6 +3911,18 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     uint lampSeed=wfSeed(i)^(bounce*0x41641bu)^0x7d9171a1u;
                                     float phase=wfRand(lampSeed)+float(sampleNo)*.618033989;
                                     float pick=phase-floor(phase);
+#ifdef WF_TEST_CDF
+                                    F priorPmf=wfGlossPmf;
+                                    // The secondary non-Lambertian proposal has a fixed
+                                    // 1/8 point mass plus a uniform tail. Keep the original
+                                    // interval order, including a second interval for sun.
+                                    if(bounce>0u && finish!=0u && priorPmf.x>=1.0 && priorPmf.x<=priorPmf.w) {
+                                        uint sunId=uint(priorPmf.x-1.0);
+                                        k=pick<.125 ? sunId : min(lightCount-1u,uint((pick-.125)*priorPmf.w/priorPmf.z));
+                                        total=priorPmf.w;
+                                        chosen=k==sunId ? priorPmf.y : priorPmf.z;
+                                    } else {
+#endif
                                     // Favor directional sources on surfaces near an opening.
                                     // Projected size affects the proposal only, not visibility.
                                     V extent=V(wfLoad(studioBase+18u).w,wfLoad(studioBase+19u).w,wfLoad(studioBase+22u).w);
@@ -3942,6 +3994,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     // nonlinear limiter before applying p_base / p_mix.
                                     if(adapt>0.0)
                                         temporalWeight=chosen/(chosen*(1.0-adapt)+(k==learned ? adapt*total : 0.0));
+#ifdef WF_TEST_CDF
+                                    }
+#endif
 #ifdef WF_LIGHT_LAYERS
                                     // Daylight needs >=6 lamps. Alpha 1..3 belongs to camera emission.
                                     // Record the primary proposal before visibility or throughput tests.
@@ -4651,6 +4706,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             if(!continuing) wfStore(wfRaySlot(size,i,0u),F(0,0,0,0));
         }
     }
+#ifdef WF_TEST_SPLIT
+    if(phase==0u && i<size) wfStore(6u*size+i,floats(U(live ? (bin==3u ? 2u : 1u) : 0u,0u,0u,0u)));
+    if(phase==1u && live) wfEnqueue(size,i,1u,1u);
+    return;
+#endif
     if(fusedShadow && phase==1u) return;
     if(!worldQueue && WF_ROUTE==53) {
         if(base+lane<size) wfEnqueue(size,base+lane,3u,live ? 256u|(bin<<6u)|(i&63u) : 0u);

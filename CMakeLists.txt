@@ -79,12 +79,12 @@ foreach(api IN ITEMS DXR VULKAN)
   set(RT_${api}_SHADE_STUDY "OFF" CACHE STRING "Studio quality glass shading experiment")
   set(shade_${api} "")
   set(study_mode "${RT_${api}_SHADE_STUDY}")
-  if(study_mode MATCHES "^(SPECIAL|BOUND|SHARE|SPECIAL_BOUND|NOEYE|PICK)$")
+  if(study_mode MATCHES "^(SPECIAL|BOUND|SHARE|SPECIAL_BOUND|NOEYE|PICK|UNIFORM|CDF|PICK_CDF|NEIGHBOR)$")
     string(REPLACE "_" ";" study_flags "${study_mode}")
     foreach(flag IN LISTS study_flags)
       list(APPEND shade_${api} -DWF_TEST_${flag}=1)
     endforeach()
-    if(study_mode MATCHES "^(NOEYE|PICK)$")
+    if(study_mode MATCHES "^(NOEYE|PICK|UNIFORM|PICK_CDF)$")
       message(WARNING "${api} diagnostic shading enabled. Do not use these images for quality comparisons.")
     endif()
   elseif(NOT study_mode STREQUAL "OFF")
@@ -677,7 +677,20 @@ if(RT_ENABLE_NRI_PROBE)
       DEPENDS include/live_history.inc shaders/nri_hybrid_direct_shadow.comp shaders/path_wave.glsl include/path_wave.inc include/path_receiver.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc
         include/surface_optics.inc include/frame_moments.inc include/adaptive_resolve.inc include/active_queue.inc
         include/paired_rr.inc include/lod_error.inc include/shadow_witness.inc VERBATIM)
+    if(wave_variant MATCHES "^qualityglass(32)?$" AND NOT shade_VULKAN)
+      list(APPEND split_vk_outputs "${wave_spv}.split")
+      add_custom_command(OUTPUT "${wave_spv}.split"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
+        COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp -DRT_PATH_WAVE=1 -DWF_TEST_SPLIT=1 ${research_args}
+          "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${wave_spv}.split"
+        DEPENDS include/live_history.inc shaders/nri_hybrid_direct_shadow.comp shaders/path_wave.glsl include/path_wave.inc include/path_receiver.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc
+          include/surface_optics.inc include/frame_moments.inc include/adaptive_resolve.inc include/active_queue.inc
+          include/paired_rr.inc include/lod_error.inc include/shadow_witness.inc VERBATIM)
+    endif()
     endforeach()
+    if(split_vk_outputs)
+      add_custom_target(rt_split_material_vk DEPENDS ${split_vk_outputs})
+    endif()
     add_custom_target(rt_path_wave_vk DEPENDS ${wave_outputs})
     add_dependencies(rt_nri_vk_gbuffer_probe rt_path_wave_vk)
     if(RT_BUILD_MATERIAL_SER)
@@ -1462,6 +1475,16 @@ if(WIN32)
           string(APPEND wave_dxil ".checker")
           list(APPEND wave_args -D RT_CHECKER=1)
         endif()
+        if(variant MATCHES "^qualityglass(_checker)?$" AND NOT shade_DXR)
+          foreach(phase RANGE 0 3)
+            list(APPEND split_dxr_outputs "${wave_dxil}.${phase}.split")
+            add_custom_command(OUTPUT "${wave_dxil}.${phase}.split"
+            COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${wave_args} -DWF_TEST_SPLIT=1 -D WF_PHASE=${phase} -Fo "${wave_dxil}.${phase}.split" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+            DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/path_receiver.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
+              include/frame_moments.inc include/paired_rr.inc include/lod_error.inc include/shadow_witness.inc include/felt_fit.inc
+              shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+          endforeach()
+        endif()
         foreach(phase RANGE 0 2)
           list(APPEND path_outputs "${wave_dxil}.${phase}")
           add_custom_command(OUTPUT "${wave_dxil}.${phase}"
@@ -1570,6 +1593,9 @@ if(WIN32)
             DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/path_receiver.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
             VERBATIM)
         endforeach()
+      endif()
+      if(split_dxr_outputs)
+        add_custom_target(rt_split_material_dxr DEPENDS ${split_dxr_outputs})
       endif()
       add_custom_target(rt_path_wave_dxr DEPENDS ${path_outputs})
       add_dependencies(rt_dxr rt_path_wave_dxr)

@@ -669,6 +669,7 @@
       "topics": [
         "GPU wavefront work queues",
         "queue capacity by scanline pass",
+        "src/pbrt/lightsamplers.cpp prebuilt power distribution vs receiver-dependent BVH selection (Apache-2.0, no code imported)",
         "src/pbrt/wavefront/surfscatter.cpp basic/universal material queues and LightSampler selection (Apache-2.0, no code imported)"
       ]
     },

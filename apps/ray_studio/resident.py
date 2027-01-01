@@ -22,7 +22,7 @@ class Resident:
     def __init__(self):
         self.film = self.proc = self.tmp = self.key = self.mapping = None
         self.camera = self.compute = None
-        self.visibility = (None, False)
+        self.visibility = (None, False, False, False)
         self.stage_ms = []
         self.stage_timing = False
 
@@ -92,7 +92,7 @@ class Resident:
         raise RuntimeError('GPU session stopped\n'+''.join(logs)[-1500:])
 
     def begin(self,scene,opts,key,batch):
-        visibility = (opts.get('visibility'), bool(opts.get('visibility_counts')))
+        visibility = (opts.get('visibility'), bool(opts.get('visibility_counts')), bool(opts.get('split_material')), bool(opts.get('daylight_pso')))
         timing = bool(opts.get('stage_timing'))
         if self.key==key and self.visibility==visibility and self.stage_timing==timing and self.proc and self.proc.poll() is None:
             return
@@ -111,6 +111,12 @@ class Resident:
                             profile=opts.get('profile','production'),route=opts.get('route','base'))
         a.studio_timings = timing
         cmd,env = command(a,self.output,self.studio,inline=True)
+        if opts.get('daylight_pso') and a.backend=='vulkan' and self.studio:
+            env['RT_STUDIO_DAYLIGHT_PSO']='1'
+        if opts.get('split_material'):
+            if not self.studio or a.profile!='production' or a.route!='base' or opts.get('visibility'):
+                raise ValueError('Split materials require the Studio production base route without visibility studies')
+            env['RT_STUDIO_SPLIT_MATERIAL']='1'
         if opts.get('visibility'):
             if not self.studio or a.profile!='production' or a.route!='base':
                 raise ValueError('Visibility experiments require the Studio production base route')
