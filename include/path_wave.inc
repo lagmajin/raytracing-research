@@ -1004,7 +1004,9 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
     // test the actual geometry. Use the same solid-angle mixture on both
     // branches, including cosine samples whose direction crosses the box.
     if(count>=6u && wfLoad(base+10u).w==-1831.0) {
-        if(!primary) return; // secondary daylight vertices use the cosine proposal
+        float sky=count>=7u ? wfLoad(base+27u).w : 0.0;
+        bool maskedPortal=sky<=-1048576.0 && sky>-2097152.0;
+        if(!primary && !maskedPortal) return;
         V center=V(wfLoad(base+11u).w,wfLoad(base+14u).w,wfLoad(base+15u).w)-p;
         V halfSize=V(wfLoad(base+18u).w,wfLoad(base+19u).w,wfLoad(base+22u).w);
         V mask=V(halfSize.x==0.0 ? 1.0 : 0.0,halfSize.y==0.0 ? 1.0 : 0.0,halfSize.z==0.0 ? 1.0 : 0.0);
@@ -1025,12 +1027,57 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
         float d2=dot(center,center);
         float front=max(0.0,dot(n,center)+.25*dot(abs(n),halfSize));
         float q=min(.25,area*abs(z)*front/(3.14159265*d2*d2));
-        if(!(q>.005)) return;
+        if(!(q>(maskedPortal ? .03125 : .005))) return;
         // Orient the sampling rectangle towards the receiver. Its angular
         // density must also be evaluated on the cosine branch for MIS.
         // Split the clipped u interval at zero tangent slope. Normalize the
         // two constant radiances by their actual widths, including empty bins.
-        float sky=count>=7u ? wfLoad(base+27u).w : 0.0;
+        // Rectified portal: condition a piecewise constant angular map
+        // on the visible rectangle, then sample its marginal and conditional.
+        if(maskedPortal) {
+            // Spend secondary guide work only on large projected openings.
+            if(!primary && q<.125) return;
+            if(!primary) q=.125;
+            uint code=uint(-sky);
+            float w00=float(code&31u),w10=float((code>>5u)&31u);
+            float w01=float((code>>10u)&31u),w11=float((code>>15u)&31u);
+            V portalAxis=mask.yzx,portalTangent=mask.zxy;
+            float iz=1.0/abs(z);
+            // Rectify slope t with t/sqrt(1+t^2). The inverse and
+            // solid-angle Jacobian below use the same change of variables.
+            F slope=F(dot(lo,portalAxis),dot(hi,portalAxis),dot(lo,portalTangent),dot(hi,portalTangent))*iz;
+            F rect=slope/sqrt(1.0+slope*slope);
+            float x0=rect.x,x1=rect.y;
+            float y0=rect.z,y1=rect.w;
+            float xn=clamp(0.0,x0,x1),yn=clamp(0.0,y0,y1);
+            float left=w00*(yn-y0)+w01*(y1-yn);
+            float right=w10*(yn-y0)+w11*(y1-yn);
+            float first=left*(xn-x0);
+            float total=first+right*(x1-xn);
+            if(!(total>1e-8) || min(left,right)<=0.0) return;
+            if(wfRand(key)<q) {
+                float r=a*total;
+                bool neg=r<first;
+                float x=neg ? x0+r/left : xn+(r-first)/right;
+                float below=neg ? w00 : w10,above=neg ? w01 : w11;
+                float t=b*(neg ? left : right),bottom=below*(yn-y0);
+                float y=t<bottom ? y0+t/below : yn+(t-bottom)/above;
+                dir=normalize(mask*sign(z)+portalAxis*(x/sqrt(1.0-x*x))+portalTangent*(y/sqrt(1.0-y*y)));
+            }
+            float dn=dot(dir,mask),c=max(0.0,dot(n,dir))*.318309886;
+            float density=0.0;
+            if(z*dn>0.0) {
+                float x=dot(dir,portalAxis)/abs(dn),y=dot(dir,portalTangent)/abs(dn);
+                if(x>=dot(lo,portalAxis)*iz && x<=dot(hi,portalAxis)*iz && y>=dot(lo,portalTangent)*iz && y<=dot(hi,portalTangent)*iz) {
+                    float cell=x<0.0 ? (y<0.0 ? w00 : w01) : (y<0.0 ? w10 : w11);
+                    float jac=abs(dn)*sqrt((1.0+x*x)*(1.0+y*y));
+                    density=cell/(total*jac*jac*jac);
+                }
+            }
+            pdf=(1.0-q)*c+q*density;
+            throughput*=c/max(pdf,1e-12);
+            return;
+        }
         sky=sky>=.125 && sky<=.875 ? sky : .5;
         float cut=clamp(-dot(lo,mask.yzx)/dot(hi-lo,mask.yzx),0.0,1.0);
         float normSky=cut*(1.0-sky)+(1.0-cut)*sky;
@@ -3672,6 +3719,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                             // Prefer sun-facing diffuse vertices, with a uniform tail.
                                             float cosine=max(0.0,dot(n,sunDir));
                                             mass=finish==0u ? (.0625+.875*nearWindow*nearWindow)*sqrt(cosine) : .125;
+                                            if(bounce>0u && finish==0u && wfLoad(studioBase+27u).w<=-1048576.0)
+                                                mass*=nearWindow;
                                             if(bounce==0u) mass=.6875*sqrt(cosine);
                                         }
                                     }

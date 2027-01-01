@@ -1039,3 +1039,54 @@ back-hemisphere panel test produced identical 512 spp PFM hashes on
 both APIs but no stable timing benefit, so was removed. Keep the more
 expensive displacement bake opt-in. Verified re-export hashes of the
 scene, analytic lights and panel atlas. Blender mapping tests passed.
+
+## Rectified portal experiment
+
+Add --studio-portal-mask to the preceding Blender export command. Leave
+it off for the previous sampler. The .rt hash matched between exports.
+The seventh lamp V.w stores a negative marker and four 5-bit weights
+instead of the two-band split. Older exports retain their old meaning.
+This is an independent, reduced implementation inspired by
+[Bitterli et al. 2015](https://www.benedikt-bitterli.me/pmems.html).
+No external code imported. It supports the largest axis-aligned rectangular
+opening with a sky probe and a free metadata lane. No full-resolution
+summed-area table, multi-window union or dynamic sky updates.
+
+Integrate positive sky luminance in solid angle over four cells in a
+slope domain clipped to [-2,2] on each axis. At a diffuse hit, clip to
+the projected opening and rectify each slope by t/sqrt(1+t*t). Invert
+the two-column marginal then the two-row conditional. For slopes x,y
+multiply rectified density by ((1+x*x+y*y)/((1+x*x)*(1+y*y)))^1.5.
+Evaluate the same cosine mixture on both branches. Trace real geometry,
+including frames and blinds. Keep camera and shadow flags unchanged.
+No additional GPU resource. The clamp makes changing PDFs affect means.
+The branch also attenuates the extra sun-selection probability at distant
+secondary vertices. Final comparisons include both changes.
+
+Primary-only angle sampling lowered DXR window Y to .657403. Extending
+the rational map to secondary paths raised it to .662873 but increased
+linear RMSE to .124782. Restrict secondary work to projected probability
+at least .125 and primary to above .03125. CPU quadrature across four
+masks and Blender packing checks passed (tests/studio_blender_maps.py).
+Compiled and exercised shared code on RTX 4070 Ti DXR and Vulkan.
+Sources/issues unchanged (#52/#32, sub1 #22 at 00155560).
+
+Classroom, same 1920x1080 512 spp setup, independent Cycles 1024 HDR and
+Cycles 512 Standard OIDN display references as above.
+
+| Metric before / after | DXR | Vulkan |
+|---|---|---|
+| Window Y vs .756382 | .658171 / .661834 | .658156 / .661818 |
+| Desk Y vs .116366 | .116525 / .116455 | .116503 / .116432 |
+| Linear RMSE | .124282 / .124670 | .124271 / .124661 |
+| Global display MAE | 8.823 / 8.808 | 8.823 / 8.809 |
+| Window display MAE | 13.898 / 13.899 | 13.889 / 13.894 |
+
+Paired GPU-only draws in two resident sessions A B B A A B, 16 spp x32
+(tools/studio_portal_pair.py baseline.rt masked.rt). DXR median ms
+4321.117 to 4331.206, range width 60.493 to 4.102. Vulkan 4586.904 to
+4597.870, range width 89.777 to 60.309. Three draws cannot establish
+load stability. No speed benefit; kept opt-in. At 128 spp the desk
+difference between diffuse limits two and one rose from .006617 to
+.006624 and .006535 to .006549 vs Cycles .003676. This is a cumulative
+sensitivity test, not a pure bounce AOV. The excess remains unresolved.

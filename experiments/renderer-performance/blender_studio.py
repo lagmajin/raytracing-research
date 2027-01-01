@@ -626,7 +626,24 @@ def sky_split(rgb, thin, side):
     return float(np.clip((weight*positive).sum()/total,.125,.875))
 
 
-def pack_window(path, windows, diffuse_limit=None, *, flat_lamps=False):
+def portal_weights(rgb, thin, side):
+    """Integrate the reflected probe over four rectified angular cells."""
+    h,w=rgb.shape[:2]
+    theta=(np.arange(h)+.5)[:,None]*(np.pi/h)
+    phi=((np.arange(w)+.5)/w-.5)*(2*np.pi)
+    xyz=np.broadcast_arrays(np.sin(theta)*np.cos(phi),-np.cos(theta),np.sin(theta)*np.sin(phi))
+    z=-side*xyz[thin]
+    u,v=xyz[(thin+2)%3],xyz[(thin+1)%3]
+    valid=(np.abs(u)<2*z)&(np.abs(v)<2*z)
+    mass=np.maximum(rgb@[.2126,.7152,.0722],0)*np.sin(theta)
+    cells=np.bincount((u[valid]>=0).astype(int)+2*(v[valid]>=0),weights=mass[valid],minlength=4)
+    if not np.all(np.isfinite(cells)) or max(cells)<=0:
+        return .5
+    # One spare float lane. Four positive 5-bit weights and a format marker.
+    return -(2**20+sum(max(1,round(float(x)*31))<<(5*i) for i,x in enumerate(cells/max(cells))))
+
+
+def pack_window(path, windows, diffuse_limit=None, *, flat_lamps=False, masked=False):
     """Pack the largest thin sky opening into unused W lanes of lights 3–6."""
     lines=path.read_text().splitlines()
     if len(lines)<7 or not windows:
@@ -662,7 +679,7 @@ def pack_window(path, windows, diffuse_limit=None, *, flat_lamps=False):
         metadata.append(max(suns,default=(0,0))[1])
         # Spare V.w of light seven. Zero remains the legacy uniform guide.
         if best[3] is not None and float(lines[7].split()[11])==0:
-            metadata.append(sky_split(best[3],best[4],np.sign(best[5])))
+            metadata.append((portal_weights if masked else sky_split)(best[3],best[4],np.sign(best[5])))
     if diffuse_limit is not None and len(lines)>8:
         fields=lines[8].split()
         if float(fields[7])==0 and float(fields[11])==0:

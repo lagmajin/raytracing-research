@@ -170,9 +170,46 @@ def check_absorption():
     assert weighted_diffuse(m,mesh) is None
 
 
+def check_portal_density():
+    # Integrate the shader's angular PDF independently in slope space,
+    # including masks that intersect only one row or one column.
+    def rect(t):
+        return t/np.sqrt(1+t*t)
+    nodes,weights = np.polynomial.legendre.leggauss(24)
+    for x0,x1,y0,y1 in [(-2,2,-2,2),(.1,.4,-1,2),(-2,-.3,.7,.9),(-.2,.3,-1,-.9)]:
+        integral = mass = 0.
+        for a,b in [(x0,min(0,x1)),(max(0,x0),x1)]:
+            for c,d in [(y0,min(0,y1)),(max(0,y0),y1)]:
+                if b<=a or d<=c:
+                    continue
+                w = [3,31,7,1][int(a>=0)+2*int(c>=0)]
+                mass += w*(rect(b)-rect(a))*(rect(d)-rect(c))
+                x = ((nodes+1)*(b-a)*.5+a)[:,None]
+                y = (nodes+1)*(d-c)*.5+c
+                dn = 1/np.sqrt(1+x*x+y*y)
+                jac = dn*np.sqrt((1+x*x)*(1+y*y))
+                integral += (b-a)*(d-c)*.25*w*(weights @ ((dn/jac)**3) @ weights)
+        np.testing.assert_allclose(integral/mass,1,atol=1e-10,rtol=0)
+
+
+def check_masked_portal():
+    from blender_studio import portal_weights
+    probe = np.ones((64,128,3))
+    for axis in range(3):
+        for side in (-1,1):
+            code = -portal_weights(probe,axis,side)
+            assert code == (1<<21)-1 and np.float32(code) == code
+    assert portal_weights(probe*0,0,1) == .5
+    probe[:32] *= 4
+    code = -portal_weights(probe,0,1)
+    assert [(code>>(5*i))&31 for i in range(4)] == [31,31,8,8]
+
+
 if __name__ == '__main__':
     check_flat_lamp_metadata()
     check()
     check_mix()
     check_absorption()
+    check_masked_portal()
+    check_portal_density()
     print('Studio mapping and linear prefilter passed')

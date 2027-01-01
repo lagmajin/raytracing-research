@@ -36,6 +36,7 @@ parser.add_argument('--studio-glass-map',action='store_true',help='also bake rou
 parser.add_argument('--studio-glass',action='store_true',help='approximate camera-visible Light Path glass with smooth transmission')
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
 parser.add_argument('--studio-displacement-bump',action='store_true',help='bake linear UV image displacement as detail normals on weighted diffuse materials')
+parser.add_argument('--studio-portal-mask',action='store_true',help='use rectified sky importance weights with --studio-window-guide')
 parser.add_argument('--studio-window-guide',action='store_true',help='guide diffuse continuations towards a planar sky opening')
 parser.add_argument('--studio-sample-clamp',action=argparse.BooleanOptionalAction,help='import Cycles contribution limits')
 parser.add_argument('--studio-analytic-lights',action='store_true',
@@ -73,6 +74,8 @@ if args.studio_emission_guides:
                                    receiver=args.studio_emission_guides=='receiver')
 if args.studio_detail and not args.studio:
     parser.error('--studio-detail requires --studio')
+if args.studio_portal_mask and not (args.studio and args.studio_window_guide):
+    parser.error('--studio-portal-mask requires --studio and --studio-window-guide')
 if args.studio_window_guide and (not args.studio_emissive_surfaces or args.studio_emission_guides):
     parser.error('window guide requires emissive surfaces without other emission guides')
 if args.studio_sample_clamp is not None and not args.studio:
@@ -658,4 +661,4 @@ if emission_guides: emission_guides.pack(args.output.with_suffix('.wfl'))
 if args.studio_window_guide:
     from blender_studio import pack_window
     print('window guide active',pack_window(args.output.with_suffix('.wfl'),windows,s.cycles.diffuse_bounces,
-        flat_lamps=not s.cycles.use_light_tree))
+        flat_lamps=not s.cycles.use_light_tree,masked=args.studio_portal_mask))
