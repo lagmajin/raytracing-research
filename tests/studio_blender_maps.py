@@ -7,10 +7,18 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'experiments/renderer-performance'))
-from blender_studio import active_uv, image_pixels, studio_map
+from blender_studio import active_uv, image_pixels, studio_map, tangent_slopes
 
 
 def check():
+    # A height field has the same gradient in a rotated tangent basis.
+    n=np.array([[0.,0.,1.]]*2)
+    t=np.array([[1.,0.,0.],[0.,1.,0.]])
+    for sign in (-1,1):
+        x,y=tangent_slopes(n,t,np.array([2.,0.,1.]),np.array([1.,3.*sign,0.]),4.,8.)
+        np.testing.assert_allclose(x,2.)
+        np.testing.assert_allclose(y,2.)
+    np.testing.assert_array_equal(tangent_slopes(n,t,t[0],t[0],1.,2.),np.zeros((2,2)))
     material = bpy.data.materials.new('prefilter-test')
     material.use_nodes = True
     tree = material.node_tree

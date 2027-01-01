@@ -518,7 +518,7 @@ def glossy_image_map(surface,path,size,box,geometry,beckmann=False):
                 nz=(1-f)*np.sqrt(1+(grad*grad).sum(axis=-1))+f
                 atlas[:size,size:,1:]=.5+.5*xy/np.sqrt(nz*nz+(xy*xy).sum(axis=-1))[...,None]
             else:
-                atlas=bake_detail(color,height,*geometry,None,params)
+                atlas=bake_detail(color,height,*geometry[:4],None,params,*geometry[4:])
         else:
             atlas=np.zeros((2*size,2*size,3),dtype='<f4')
             atlas[size:,:size]=color
@@ -804,7 +804,25 @@ def pack_window(path, windows, diffuse_limit=None, *, flat_lamps=False, masked=F
     return True
 
 
-def bake_detail(rgb, raw, mesh, slot, vertices, transform, paint, height):
+def tangent_slopes(n,t,U,V,dx,dy):
+    """Solve grad(h).(U,V)=(dx,dy) then encode in the GPU's projected U frame."""
+    def unit(a):
+        return a/np.maximum(np.linalg.norm(a,axis=1,keepdims=True),1e-20)
+    n=unit(n)
+    t=unit(t-n*np.sum(n*t,axis=1,keepdims=True))
+    b=np.cross(n,t)
+    u0,u1=t@U,b@U
+    v0,v1=t@V,b@V
+    det=u0*v1-u1*v0
+    inv=np.divide(1.,det,out=np.zeros_like(det),
+                  where=np.abs(det)>1e-7*np.linalg.norm(U)*np.linalg.norm(V))
+    a=(dx*v1-dy*u1)*inv
+    c=(dy*u0-dx*v0)*inv
+    length=np.maximum(np.hypot(u0,u1),1e-20)
+    return (a*u0+c*u1)/length, np.sign(det)*(c*u0-a*u1)/length
+
+
+def bake_detail(rgb, raw, mesh, slot, vertices, transform, paint, height, linear=None):
     # Rasterize loop colors in the same transformed UV space as the sampled
     # color map. Wrapped or overlapping islands share texels; last face wins.
     h,w=rgb.shape[:2]
@@ -815,6 +833,12 @@ def bake_detail(rgb, raw, mesh, slot, vertices, transform, paint, height):
     if not attr and not height:
         return rgb
     result=rgb.copy()
+    if linear is not None:
+        try:
+            mesh.calc_tangents(uvmap=mesh.uv_layers.active.name)
+            normal_matrix=linear.inverted_safe().transposed()
+        except RuntimeError:
+            linear=None  # Unsupported topology, use face derivatives.
     if height:
         slope=raw@np.array([.2126,.7152,.0722],dtype='f')
         dx=(np.roll(slope,-1,1)-np.roll(slope,1,1))*(.5*w*height[1])
@@ -864,6 +888,13 @@ def bake_detail(rgb, raw, mesh, slot, vertices, transform, paint, height):
                 continue
             sx=dx[y,x]/U.length
             sy=(dy[y,x]-skew*sx)/span
+            if linear is not None and (tri.use_smooth or mesh.has_custom_normals):
+                weights=np.column_stack((1-du[j,i]-dv[j,i],du[j,i],dv[j,i]))
+                normals=np.array([(normal_matrix@mesh.corner_normals[k].vector).normalized() for k in tri.loops])
+                tangents=np.array([(linear@mesh.loops[k].tangent).normalized() for k in tri.loops])
+                if np.all(np.linalg.norm(tangents,axis=1)>.5):
+                    sx,sy=tangent_slopes(weights@normals,weights@tangents,
+                                         np.asarray(U),np.asarray(V),dx[y,x],dy[y,x])
             nz=1/np.sqrt(1+sx*sx+sy*sy)
             strength=min(1,max(0,height[0]))
             z=1-strength+strength*nz

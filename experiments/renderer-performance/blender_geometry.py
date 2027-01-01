@@ -37,6 +37,7 @@ parser.add_argument('--studio-glass',action='store_true',help='approximate camer
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
 parser.add_argument('--studio-beckmann',action='store_true',help='sample supported textured Beckmann closures and share UV-scale bump atlases')
 parser.add_argument('--studio-glossy-bump',action='store_true',help='bake mesh-specific bump maps on textured glossy closures')
+parser.add_argument('--studio-tangent-bump',action='store_true',help='bake glossy height gradients in Blender corner frames')
 parser.add_argument('--studio-displacement-bump',action='store_true',help='bake linear UV image displacement as detail normals on weighted diffuse materials')
 parser.add_argument('--studio-portal-mask',action='store_true',help='use rectified sky importance weights with --studio-window-guide')
 parser.add_argument('--studio-window-guide',action='store_true',help='guide diffuse continuations towards a planar sky opening')
@@ -486,9 +487,12 @@ with ExitStack() as stack:
                         continue
                 key=(m.as_pointer(),bool(mesh.uv_layers.active))
                 glossy_geometry=None
-                if args.studio and (args.studio_beckmann or args.studio_glossy_bump) and key[1] and any(n.type=='BSDF_GLOSSY' and n.inputs['Normal'].is_linked for n in m.node_tree.nodes):
+                if args.studio and (args.studio_beckmann or args.studio_glossy_bump or args.studio_tangent_bump) and key[1] and any(n.type=='BSDF_GLOSSY' and n.inputs['Normal'].is_linked for n in m.node_tree.nodes):
                     from blender_studio import glossy_uv_scale
-                    if args.studio_glossy_bump:
+                    if args.studio_tangent_bump:
+                        glossy_geometry=(mesh,len(slots),verts,Matrix.Identity(3),matrix.to_3x3())
+                        key+=(mesh.as_pointer(),len(slots),tuple(matrix.to_scale()),matrix.to_3x3().determinant()<0)
+                    elif args.studio_glossy_bump:
                         glossy_geometry=(mesh,len(slots),verts,Matrix.Identity(3))
                         key+=(mesh.as_pointer(),len(slots),tuple(matrix.to_scale()))
                     else:

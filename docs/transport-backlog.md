@@ -1,5 +1,27 @@
 # 光輸送の高速化バックログ
 
+## 可視性と時間適応の追加候補
+
+0babcb7 の include/path_wave.inc と比較。S は検証順であり、以下は未計測。
+
+1. [VisCache](https://github.com/ManuelKugelmann/VisCache) の距離単調性。既存の同一区間再利用を拡張し、同じ始点、方向、時刻、tMin、マスクの不透明な影で、遮蔽ヒットより遠い終点と可視確認済み区間内の終点を検証。近傍セルや透過影には保証を拡張しない。
+2. 同資料の Prediction-with-Correction。wfShadowHistory は追跡後の処理。追跡前の予測 v と独立な確率 p>0 の再追跡で v + I(V-v)/p を試す。負値のクリップ、履歴の衝突、分散×時間を検証。ライセンス未確認のためコード流用なし。
+3. 可視性キャッシュによる光源選択は部分採用。既存の発光面ガイドには2ビットの遮蔽履歴がある。光源抽選への拡張では最低確率と逆PDF一致を検証。
+4. [RTXPT](https://github.com/NVIDIA-RTX/RTXPT) の NEE-AT。既存の提案履歴と比較し、光源変更後の追従、初回費用、時間相関を測る。
+
+### 後続の照合先
+
+- A [GPU-Raytracer](https://github.com/jan-van-bergen/GPU-Raytracer) の Dynamic Fetch、Triangle Postponing、Spatial Split、80 B Wide BVH。ソフトウェア探索に限定して比較。
+- A [pmndrs](https://github.com/pmndrs/pathtracer) と [RayTracing](https://github.com/AlexanderVeselov/RayTracing) の動的キュー補充、材質別ソート、Ray Query 共通化。既存の Wavefront と比較。Hash-based Owen Scrambling も別測定。
+- A [NRD-Sample](https://github.com/NVIDIA-RTX/NRD-Sample) の確率的ローブ選択、PSR、History Confidence Retracing、L1/L2 放射輝度キャッシュ、SHARC。B は Stable Planes、Opacity Micromaps、Nested Dielectric Priority。
+
+追加の探索語（採用状況未確認）
+
+- Ray stream compression, persistent threads, packet frustum culling, ray termination prediction, warp aggregated atomics, work stealing, register pressure, shader specialization, payload compression, hit object optimization
+- Adaptive light trees, portal sampling, spherical polygon sampling, product importance sampling, stochastic texture filtering, multiple scattering compensation, layered BSDF sampling, mixture guiding, regularization, control variates, zero-variance sampling
+- Residual ratio, decomposition and spectral tracking, Dwivedi sampling, zero-variance random walk
+- Quantized hit records, material deduplication, hot/cold split, indirect dispatch, GPU-driven work generation, work graphs, interval culling, visibility certificates, bounded error
+
 [実装者の GitHub から追加した候補と採否条件](studio-engineer-candidates.md)
 
 ## 実装者別の検証順

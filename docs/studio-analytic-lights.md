@@ -1172,3 +1172,36 @@ are relative to the unshared smooth export, not the old flat scene.
 Run tests/studio_corner_normals.py using standalone bpy to check split
 indices and nonuniform scale. Issue and source refresh unchanged
 (#52/#32, sub1 #22 at d1d2c19a).
+
+## Corner frame height bake (experimental)
+
+Add --studio-tangent-bump to the previous --studio-beckmann export.
+For supported glossy height maps the exporter interpolates Blender loop
+tangents and split normals at texel centers, solves the two directional
+derivative constraints, and changes basis to the projected triangle U
+frame used by both existing GPU shaders. A tangent rotation cancels in
+exact arithmetic for a scalar height field. This does not transport full
+Mikk frames to runtime or implement arbitrary RGB normal maps. Flat faces
+retain face derivatives. Overlapping UVs overwrite earlier slopes, tiny
+faces can miss all texel centers, and the filter differs from Cycles.
+See [Mikkelsen 2020](https://jcgt.org/published/0009/03/04/) for surface
+gradients. Independent implementation using existing bake_detail.
+
+RTX 4070 Ti, Classroom, 1920x1080, 512 spp, depth 5, 16 batches, same
+resident binaries. Previous grouped smooth export vs corner bake,
+tools/studio_portal_pair.py ABBAAB, three draws per variant. Median GPU
+ms exclude export, initialization, OIDN and saving. Same saved Cycles
+references and pipe rectangle as above. No scene overrides.
+
+| Previous / corner | DXR | Vulkan |
+|---|---|---|
+| GPU ms | 5453 / 5891 | 4866 / 5005 |
+| Raw HDR RMSE vs 1024 spp | .113807 / .113849 | .113801 / .113843 |
+| OIDN Standard MAE vs 512 spp | 7.562 / 7.565 | 7.569 / 7.573 |
+| Pipe MAE | 7.272 / 7.307 | 7.302 / 7.305 |
+
+Keep opt-in only. Scene PFM files grew from 857 to 1549 MB on disk.
+No measured quality win. GPU ranges overlap on Vulkan. Mapping and
+corner normal tests passed. Issues #52/#32 and sub1 #22/#10 unchanged.
+Sub1 63cb3cd5 concerns Julia polynomial bounds and tensor algebra,
+not ported or benchmarked here.
