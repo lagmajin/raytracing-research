@@ -32,6 +32,70 @@ export is needed. No change to the sun's strength, exposure or color.
   image-driven bump are baked as described below. The sampled desk surfaces use
   diffuse closures, so no extra specular coat was added.
 
+### Blender diffuse limits and UV graphs
+
+Use the guide command above on a fresh export. For the 512 spp test use
+Ray Studio Resident.begin with depth 5 and batch 16, then draw the zero
+orbit for 32 batches. The single-shot CLI still has its 64 spp limit.
+The renderer gets no overrides based on material names, coordinates or scene.
+
+* For eligible UV-only diffuse graphs rooted at Mix or Hue/Saturation,
+  evaluate color as emission on a temporary unit plane in Blender Cycles.
+  No scene lighting is baked. Store a 512-square linear map. This supports
+  image mixing, UV noise, ramps and curves for the wall and ceiling.
+  The result repeats over one tile. Non-periodic mappings beyond a unit
+  tile, directional inputs, diffuse bump and texture derivatives remain
+  limitations. The standalone glass atlas imports constant roughness and
+  image-driven bump using a unit-chart approximation. Its tangent XY goes
+  through the existing Studio glass normal path.
+* Classroom's large window is a back-facing sky emitter with a transparent
+  front, hidden from camera and shadow rays. It is not a glass pane. A
+  different small window uses Glass BSDF with a bump texture. Preserve
+  Fresnel reflection, TIR and successive interfaces. For guided scenes
+  with a depth record use the existing correlated Smith transport path.
+  No separate absorption volume or unlimited internal bounces are inferred.
+  See [Walter et al.](https://www.cs.cornell.edu/~srm/publications/EGSR07-btdf.pdf).
+  No external code was copied.
+* Use the angular rectangle proposal at diffuse vertices including later
+  bounces. Keep the two-bin sky fallback and evaluate the actual mixture
+  density on both branches. When the eighth light has two free W slots,
+  -1832 identifies the diffuse cap from Blender. Origin W tracks one plus
+  diffuse depth. Spatial GI and receiver-guide variants reserve that lane
+  and do not apply the cap. Only diffuse finish 0 increments the counter.
+  Keep one terminal BSDF connection to emissive geometry. Rejecting that
+  connection raised DXR RGB RMSE to .142753 and reduced window Y to .53724.
+  Retaining it without angular guidance gave .138073 and .57596.
+  Flat lamp picks on the UV-only variant raised desk Y to .14139 DXR.
+
+Classroom frame 1, RTX 4070 Ti, DXR and Vulkan, 1920x1080, 512 spp,
+Standard view, no exposure fit, raw float RGB against a separate seed 9173
+Cycles 4.3 OptiX 1024 spp reference. Tree off, original clamp, no adaptive
+Cycles sampling. Original Studio 3fe9dec and current results. OIDN is
+2.5.1 CUDA HDR color only on the same linear buffers. One timing per
+configuration from separate sessions, GPU only, excludes export, setup,
+display and OIDN. No statistically established speed gain.
+
+|API|GPU seconds|RGB RMSE|Display MAE /255|Mean Y|Ceiling Y|Desk Y|Window Y|
+|---|---|---|---|---|---|---|---|
+|Cycles 512|not timed separately|.01689|2.907|.22557|.13597|.11637|.75638|
+|DXR before|4.479|.14176|16.207|.19649|.09126|.13002|.58308|
+|DXR after|4.172|.13727|14.419|.20182|.09967|.12898|.58728|
+|Vulkan before|4.681|.14174|16.026|.19921|.09319|.13377|.58338|
+|Vulkan after|4.508|.13729|14.124|.20486|.10196|.13313|.58770|
+
+Regions in pixels (x,y exclusive upper): ceiling [520,960) x [30,210),
+desk [700,1410) x [550,970), window [1600,1920) x [0,540).
+The UV and glass map change alone yielded .136972 / .137054 RMSE but
+did not respect the diffuse limit. Prefer the authored limit in this study.
+Post-OIDN display MAE changed from 16.129 to 14.337 and 15.949 to 14.044.
+Separate 48 spp diagnostic layers vs the existing 512 spp Cycles passes:
+direct Y .12030 to .12736 DXR and .12067 to .12772 Vulkan (Cycles .14875).
+Indirect Y .05184 to .05046 DXR and .05417 to .05309 Vulkan (Cycles .05303).
+DXR indirect agreement worsened. Light groups, sampling and bounce
+semantics are not identical. No separate validation of internal glass
+paths in isolation. Issue 52 concerns sky calibration, sub1 0015556
+checks quadrature and sphere predicates, neither imported here.
+
 ### Shadowless rectangle ablation (supersedes the projected guide below)
 
 Reproduce with Blender 4.3 bpy Python and a second Python with OpenEXR and numpy.

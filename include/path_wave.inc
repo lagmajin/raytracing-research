@@ -1003,7 +1003,7 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
     // A thin, axis-aligned window bound is a proposal only. Rays still
     // test the actual geometry. Use the same solid-angle mixture on both
     // branches, including cosine samples whose direction crosses the box.
-    if(historySlot!=0u && count>=6u && wfLoad(base+10u).w==-1831.0) {
+    if(count>=6u && wfLoad(base+10u).w==-1831.0) {
         V center=V(wfLoad(base+11u).w,wfLoad(base+14u).w,wfLoad(base+15u).w)-p;
         V halfSize=V(wfLoad(base+18u).w,wfLoad(base+19u).w,wfLoad(base+22u).w);
         V mask=V(halfSize.x==0.0 ? 1.0 : 0.0,halfSize.y==0.0 ? 1.0 : 0.0,halfSize.z==0.0 ? 1.0 : 0.0);
@@ -1022,19 +1022,25 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
         if(abs(z)<1e-4 || area<=0.0 || dot(n,center)<=0.0) return;
         float q=min(.375,.5*area*abs(z)*dot(n,center)/(r2*r2));
         if(q<.005) return;
+        // Orient the sampling rectangle towards the receiver. Its angular
+        // density must also be evaluated on the cosine branch for MIS.
         // Split the clipped u interval at zero tangent slope. Normalize the
         // two constant radiances by their actual widths, including empty bins.
         float sky=count>=7u ? wfLoad(base+27u).w : 0.0;
         sky=sky>=.125 && sky<=.875 ? sky : .5;
         float cut=clamp(-dot(lo,mask.yzx)/dot(hi-lo,mask.yzx),0.0,1.0);
         float normSky=cut*(1.0-sky)+(1.0-cut)*sky;
-        if(wfRand(key)<q) {
+        V portalU=2.0*halfSize*mask.yzx;
+        V portalV=2.0*halfSize*mask.zxy*(z>0.0 ? 1.0 : -1.0);
+        float omega=wfSolidRect(center,portalU,portalV,a,b);
+        if(omega<=0.0) {
             float sampleU=a*normSky;
             float leftMass=cut*(1.0-sky);
             float warp=sampleU<leftMass ? sampleU/(1.0-sky) : cut+(sampleU-leftMass)/sky;
-            V offset=halfSize*(mask.yzx*(2.0*warp-1.0)+mask.zxy*(2.0*b-1.0));
-            dir=normalize(center+offset);
+            a=warp;
         }
+        if(wfRand(key)<q)
+            dir=normalize(center+(a-.5)*portalU+(b-.5)*portalV);
         float cosine=max(0.0,dot(n,dir));
         float den=dot(dir,mask);
         float extra=0.0;
@@ -1042,7 +1048,7 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
             float t=z/den;
             V diff=abs(dir*t-center)-halfSize;
             if(dot(max(diff,V(0,0,0)),V(1,1,1)-mask)==0.0)
-                extra=t*t/(area*abs(den))*((dot(dir,mask.yzx)<0.0 ? 1.0-sky : sky)/normSky);
+                extra=omega>0.0 ? 1.0/omega : t*t/(area*abs(den))*((dot(dir,mask.yzx)<0.0 ? 1.0-sky : sky)/normSky);
         }
         pdf=(1.0-q)*cosine*.318309886+q*extra;
         throughput*=cosine*.318309886/max(pdf,1e-12);
@@ -3227,6 +3233,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 wfStore(addr,prior+(surface-prior)/float(sampleNo+1u));
             }
             live=false;
+            // Origin.w is positive while a path is live. Store one plus
+            // its diffuse depth only on the dedicated Studio window route.
+            float diffuseDepth=0.0, diffuseLimit=-1.0;
+#if !defined(WF_SPATIAL_GI) && !defined(WF_RECEIVER_GUIDE)
+            if(studio && wfLoad(studioBase).x>=8.0) {
+                if(wfLoad(studioBase+10u).w==-1831.0 && wfLoad(studioBase+30u).w==-1832.0) {
+                    diffuseLimit=wfLoad(studioBase+31u).w;
+                    if(bounce!=0u) diffuseDepth=wfLoad(wfRaySlot(size,i,0u)).w-1.0;
+                }
+            }
+#endif
             wfStore(wfRaySlot(size,i,0u),F(0,0,0,0));
 #ifdef WF_RECEIVER_GUIDE
             float emitterTag=1.0;
@@ -3237,7 +3254,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 // inactive but participate in the queue barriers below.
             } else
 #endif
-            if(kind>=3u) {
+            if(diffuseLimit>=0.0 && diffuseDepth>diffuseLimit && kind<3u) {
+                // A final BSDF connection can hit an emissive mesh, but
+                // must not begin a new scattering event or lamp draw.
+            } else if(kind>=3u) {
                 if(kind==4u) {
                     V emitted=wfLimitStudio(beta*tint,studioBase,studio,max(1u,bounce)-1u,1.0);
                     wfAdd(size,i,emitted/wfNorm,bounce,0.0);
@@ -3977,6 +3997,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(co<=0.0 || side*dot(n,nextDir)<=0.0 || ci<=0.0) beta=V(0,0,0);
 #ifdef WF_CYCLES_GLASS
                         else if(studio) {
+#else
+                        else if(diffuseLimit>=0.0) {
+#endif
                             // Height-correlated Smith G2/G1. In the Cycles
                             // convention the refraction Jacobian cancels
                             // between evaluation and the sampled direction PDF.
@@ -4049,7 +4072,6 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             }
 #endif
                         }
-#endif
                         else beta*=(transmit ? eta*eta : 1.0)*(2.0*co)/
                             (co+sqrt(co*co+alphaG*alphaG*max(0.0,1.0-co*co)));
                     } else nextDir=reflect(d.xyz,n);
@@ -4223,6 +4245,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     beta=wfRand(coin)<keep ? beta/keep : V(0,0,0);
                 }
 #endif
+                // Preserve local emission and next event estimation at the limit.
+                if(diffuseLimit>=0.0 && kind==0u && finish==0u) diffuseDepth+=1.0;
                 if(!last && max(beta.x,max(beta.y,beta.z))>0.0) {
 #ifdef WF_TERMINAL_AUDIT
                     if(studio && (studioWord()&1048576u)!=0u && bounce+2u==wfDepth())
@@ -4241,6 +4265,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                     wfSaveTaggedRay(size,i,p+offsetNormal*(dot(offsetNormal,nextDir)<0.0 ? -1e-5 : 1e-5),
                         normalize(nextDir),beta,pdf,rayTag);
+                    if(diffuseLimit>=0.0) {
+                        uint slot=wfRaySlot(size,i,0u);
+                        wfStore(slot,F(wfLoad(slot).xyz,1.0+diffuseDepth));
+                    }
 #ifdef WF_RECEIVER_GUIDE
                     if(emitterTag>1.0) {
                         uint originSlot=wfRaySlot(size,i,0u);

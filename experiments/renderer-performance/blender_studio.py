@@ -526,7 +526,7 @@ def sky_split(rgb, thin, side):
     return float(np.clip((weight*positive).sum()/total,.125,.875))
 
 
-def pack_window(path, windows):
+def pack_window(path, windows, diffuse_limit=None):
     """Pack the largest thin sky opening into unused W lanes of lights 3–6."""
     lines=path.read_text().splitlines()
     if len(lines)<7 or not windows:
@@ -563,6 +563,11 @@ def pack_window(path, windows):
         # Spare V.w of light seven. Zero remains the legacy uniform guide.
         if best[3] is not None and float(lines[7].split()[11])==0:
             metadata.append(sky_split(best[3],best[4],np.sign(best[5])))
+    if diffuse_limit is not None and len(lines)>8:
+        fields=lines[8].split()
+        if float(fields[7])==0 and float(fields[11])==0:
+            fields[7],fields[11]='-1832',str(int(diffuse_limit))
+            lines[8]=' '.join(fields)
     for j,value in enumerate(metadata):
         idx=3+j//2
         fields=lines[idx].split()
@@ -645,3 +650,41 @@ def bake_detail(rgb, raw, mesh, slot, vertices, transform, paint, height):
         atlas[h:,:w]=result
         return atlas
     return result
+
+
+def dielectric_map(material, path, size=512):
+    """Standalone glass with optional UV bump, in the native roughness/XY format."""
+    output=next((n for n in material.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
+                 and n.is_active_output and n.target in ('ALL','CYCLES')),None)
+    glass=source(output.inputs['Surface']) if output else None
+    if not glass or glass.mute or glass.type!='BSDF_GLASS':
+        return None
+    color,rough,ior=(glass.inputs[k] for k in ('Color','Roughness','IOR'))
+    if any(s.is_linked for s in (color,rough,ior)):
+        return None
+    bump=source(glass.inputs['Normal'])
+    if not bump and not rough.default_value:
+        return None
+    packed=np.full((size,size,3),.5,dtype='<f4')
+    packed[:,:,0]=rough.default_value
+    if bump:
+        if bump.type!='BUMP' or bump.mute or any(bump.inputs[k].is_linked
+                for k in ('Strength','Distance','Normal')):
+            return None
+        tex=source(bump.inputs['Height'])
+        if not tex or tex.type!='TEX_IMAGE' or tex.inputs['Vector'].is_linked or not tex.image:
+            return None
+        height=image_pixels(tex,size,box=True)@np.array([.2126,.7152,.0722],dtype='f')
+        # Central differences in a unit tangent chart. Geometry-dependent
+        # texture stretch and ray differentials are not available at bake time.
+        gradient=np.stack([np.roll(height,1,k)-np.roll(height,-1,k) for k in (1,0)],axis=2)
+        gradient*=(-.5 if bump.invert else .5)*size*bump.inputs['Distance'].default_value
+        scale=1/np.sqrt(1+np.sum(gradient**2,axis=2,keepdims=True))
+        strength=bump.inputs['Strength'].default_value
+        xy=gradient*scale*strength
+        z=1-strength+strength*scale
+        packed[:,:,1:]+=.5*xy/np.maximum(1e-8,np.sqrt(np.sum(xy**2,axis=2,keepdims=True)+z*z))
+    with path.open('wb') as f:
+        f.write(f'PF\n{size} {size}\n-1.0\n'.encode())
+        packed.tofile(f)
+    return coating('glass',color.default_value[:3],ior.default_value)

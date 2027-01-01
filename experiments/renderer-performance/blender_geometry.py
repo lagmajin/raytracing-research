@@ -118,6 +118,13 @@ if args.photographic:
     args.classroom=True
 bpy.ops.wm.open_mainfile(filepath=str(args.scene.resolve()),load_ui=False,use_scripts=False)
 s=bpy.context.scene
+uv_colors={}
+if args.studio_window_guide:
+    from blender_uv_color import uv_color, bake_uv
+    for mat in list(bpy.data.materials):
+        node=uv_color(mat)
+        if node:
+            uv_colors[mat.as_pointer()]=bake_uv(mat,node)
 if args.fixture_mesh:
     # Interactive depsgraph evaluation uses viewport subdivision. Match the
     # authored render setting for the linked lamp shade, not unrelated meshes.
@@ -399,6 +406,20 @@ with ExitStack() as stack:
                      'whitePaintedWindow','paintedCeiling','varnishedWoodDoor') or
                     any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes)):
                 if args.studio and mesh.uv_layers.active:
+                    if m.original.as_pointer() in uv_colors:
+                        key=('uv_color',m.as_pointer())
+                        if key not in converted:
+                            tag='mapUV'+str(len(converted))
+                            converted[key]=tag
+                            path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
+                            data=uv_colors[m.original.as_pointer()]
+                            with path.open('wb') as fp:
+                                fp.write(f'PF\n{data.shape[1]} {data.shape[0]}\n-1.0\n'.encode())
+                                data.astype('<f4').tofile(fp)
+                            print('material',tag,'diffuse 1 1 1',file=out)
+                            print('albedo-map',tag,path.name,file=out)
+                        slots.append(converted[key])
+                        continue
                     from blender_studio import diffuse_curve
                     mapped=diffuse_curve(m,(inst.random_id & 0xffffffff)/4294967296.)
                     if mapped:
@@ -421,6 +442,17 @@ with ExitStack() as stack:
                 key=(m.as_pointer(),bool(mesh.uv_layers.active))
                 if key not in converted:
                     glass=camera_glass(m) if args.studio_glass else None
+                    if args.studio_glass_normal and key[1] and not glass:
+                        from blender_studio import dielectric_map
+                        tag='mapGlass'+str(len(converted))
+                        path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
+                        finish=dielectric_map(m,path)
+                        if finish:
+                            converted[key]=tag
+                            print('material',tag,finish,file=out)
+                            print('albedo-map',tag,path.name,file=out)
+                            slots.append(tag)
+                            continue
                     if glass and args.studio_glass_map and key[1]:
                         tag='mapGlass'+str(len(converted))
                         path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
@@ -589,4 +621,4 @@ if emission_guides: emission_guides.pack(args.output.with_suffix('.wfl'))
 
 if args.studio_window_guide:
     from blender_studio import pack_window
-    print('window guide active',pack_window(args.output.with_suffix('.wfl'),windows))
+    print('window guide active',pack_window(args.output.with_suffix('.wfl'),windows,s.cycles.diffuse_bounces))
