@@ -200,16 +200,20 @@ float3 wfSurface(float4 a,float3 ray,float3 n,out float3 axis,out uint finish,ou
         glow=reuse ? WaveReadLaneFirst(glow) : glow;
         c=reuse ? WaveReadLaneFirst(c) : c;
 #else
-        float3 props=studioTex(m.textureLayer,uv+float2(0,.5));
-        glow=4*studioTex(m.textureLayer,uv+float2(.5,0));
+        // Reserved Studio atlas metadata: constant roughness and Mix factor.
+        float3 props;
+        [branch] if(m.color.r==0.125 || m.color.r==0.25)
+            props=float3(m.color.gb,0.0);
+        else props=studioTex(m.textureLayer,uv+float2(0,.5));
+        [branch] if(m.color.r!=0.25) glow=4*studioTex(m.textureLayer,uv+float2(.5,0));
         c=studioTex(m.textureLayer,uv);
 #endif
         skin=props.b;
         float3 extra=studioTex(m.textureLayer,uv+.5);
-        bool painted=extra.r>.999 && extra.g<.001 && abs(extra.b-.45)<.006 && skin==0.0;
+        bool painted=extra.r>.999 && extra.g<.001 && (abs(extra.b-.45)<.006 || abs(extra.b-.55)<.006) && skin==0.0;
         if(painted) {
             extra.gb=glow.rg*.25;
-            transmission.x=-5.0-clamp(glow.b*.25,0.0,1.0);
+            transmission.x=(extra.b<.5 ? -5.0 : -1.0)-clamp(glow.b*.25,0.0,1.0);
             glow*=0.0;
         }
 #ifdef WF_CLEAR_SHADOW

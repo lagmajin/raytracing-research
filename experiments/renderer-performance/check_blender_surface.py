@@ -143,3 +143,23 @@ with TemporaryDirectory() as tmp:
     assert share_identical_maps(scene)==1
     assert scene.read_text().splitlines()==['albedo-map 0 0.pfm','albedo-map 1 1.pfm','albedo-map 2 0.pfm']
     assert share_identical_maps(scene)==0
+
+    from blender_studio import constant_tiles
+    import numpy as np
+    atlas=np.zeros((4,4,3),dtype='<f4')
+    atlas[:2,:2]=[.4,.01,0]
+    def descriptor(full=False):
+        path=Path(tmp)/'tiles.pfm'
+        path.write_bytes(b'PF\n4 4\n-1.0\n'+atlas.tobytes())
+        return np.array(descriptor_values(path,full))
+    def descriptor_values(path,full):
+        return [float(v) for v in constant_tiles(path,full).split()]
+    assert np.allclose(descriptor(),[.25,.4,.01])
+    atlas[3,3,1]=.1
+    assert np.allclose(descriptor(),[.125,.4,3/255])
+    assert np.allclose(descriptor(True),[.125,.4,.01])
+    atlas[1,1,0]=.41
+    assert np.all(descriptor()==1)
+    atlas[:2,:2]=[.5,.5,1]
+    assert np.all(descriptor()==1)
+    print('Constant tile extraction and fallback passed')

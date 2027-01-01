@@ -1397,3 +1397,49 @@ does not establish BSDF agreement. No new Mitsuba or CPU render.
 See [Cycles film](https://github.com/blender/blender/blob/main/intern/cycles/scene/film.cpp)
 and [Mitchell and Netravali](https://www.cs.utexas.edu/~fussell/courses/cs384g-fall2013/lectures/mitchell/Mitchell.pdf).
 Issue heads #52 and sub1 #22, sub1 63cb3cd unchanged, no new port.
+
+## Constant Studio tiles and mixed glossy closures
+
+Use the previous Classroom setup plus --studio-constant-tiles with
+--studio-layered-color and --studio-layered-detail. The generated mapStudio
+descriptor otherwise has white diffuse RGB. The normal Wavefront shader
+uses R=.125 for uniform RG properties with zero skin, R=.25 if the entire
+auxiliary glow/normal/tint tile is also zero. GB carry roughness and mix
+probability. The standalone experimental wave-share variant retains atlas
+reads. No atlas storage is removed. Export rereads and scans the generated
+PFMs. For 12 descriptors this changes four texture calls to three and for
+15 to two, out of 64 Studio maps. These are source counts per evaluation,
+not hardware traffic or an estimate weighted by pixel frequency.
+
+The asset uses Diffuse + Glossy mixes (leather Beckmann 1%, wood GGX 2%).
+Respect those weights instead of introducing an extra varnish closure.
+See [Cycles nodes](https://github.com/blender/blender/blob/main/intern/cycles/scene/shader_nodes.cpp)
+and [Jakob et al.](https://rgl.epfl.ch/publications/Jakob2014Comprehensive)
+for the distinction between mixing closures and simulating layered transport.
+No external implementation imported. With a sampled normal/tint tile retain
+the prior UNORM8 grid. For example 1% rounds to 3/255. Without this tile
+keep the authored float. This is a precision change, not bit equivalence.
+
+RTX 4070 Ti, 1920x1080, seed 42, depth 5, 32 x 16 spp. Resident median
+of three GPU draws in ms with stage timers, DXR guided and Vulkan oriented64
+daylight PSO. Excludes import, OIDN, display and save. Baseline is the
+preceding run, not interleaved. No claim of statistical significance.
+
+| Mode | DXR | Vulkan | leather MAE DXR / VK | pole MAE DXR / VK |
+|---|---:|---:|---:|---:|
+| previous |6096.51|4859.14|8.086 / 8.118|2.604 / 2.622|
+| float constants |5966.78|4762.28|8.429 / 8.492|2.474 / 2.407|
+| float + GGX bump + tangent bake |5874.83|4713.95|8.311 / 8.355|2.956 / 2.885|
+| constant tiles, mixed precision |5859.34|4746.72|7.838 / 7.891|2.467 / 2.415|
+
+Final ranges 5855.52–5904.90 and 4744.68–4769.96. Shading medians
+3917.05 and 2690.77. DXR remains 3.15% above the older 5680.35 ms
+export missing paint graphs. Same saved Cycles references and crops as
+above. Final display MAE 7.26660 / 7.26888, clasp 9.587 / 9.434.
+Linear RMSE .113369115 / .113357620, essentially flat but slightly worse.
+Leather vertical intensity differences 1.290 / 1.259 vs 1.057 Cycles,
+so the small color gains do not establish improved fine detail. Single seed.
+Keep both modes opt-in. --studio-ggx-mix-bump also tests corner tangents
+(face derivatives on unsupported polygons) and the .55 GGX normal tag.
+It lost on the pole. No CPU/Mitsuba comparison in this GPU pass.
+Issue heads #52, sub1 #22, sub1 63cb3cd unchanged since last check.

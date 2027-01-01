@@ -537,7 +537,7 @@ def uv_graph(size,box,paint,detail=False,missing_black=False):
     return rgb,scalar
 
 
-def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=True,enhanced=False,filter_color=False):
+def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=True,enhanced=False,filter_color=False,ggx_bump=False):
     """Flatten static UV graphs only. Leave unsupported closures to the old importer."""
     from mathutils import Matrix
     out=next((n for n in material.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
@@ -595,11 +595,11 @@ def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=Tru
     atlas[:size,:size,1]=f
     atlas[:size,size:,0]=1
     atlas[:size,size:,2]=(.675 if b.distribution=='MULTI_GGX' else .025)+.30*tint[...,0].clip(0,1)
-    if detail and b.distribution=='BECKMANN':
+    if detail and (b.distribution=='BECKMANN' or (ggx_bump and b.distribution=='GGX')):
         # Non-emitting closure pair. Reserve an out-of-disk marker and
         # store the shared tangent normal plus reflectance in the spare tile.
-        slopes=bake_detail(base,height,*paint,None,detail)
-        atlas[:size,size:]=[1,0,.45]
+        slopes=bake_detail(base,height,*paint,None,detail,linear if ggx_bump else None)
+        atlas[:size,size:]=[1,0,.45 if b.distribution=='BECKMANN' else .55]
         atlas[size:,size:,:2]=slopes[:size,size:,1:]
         atlas[size:,size:,2]=tint[...,0].clip(0,1)
     with path.open('wb') as fp:
@@ -1114,3 +1114,24 @@ def share_identical_maps(path):
     if count:
         path.write_text('\n'.join(lines)+'\n')
     return count
+
+
+def constant_tiles(path,float_mix=False):
+    """Only for generated layered RGB atlases, before UNORM quantization."""
+    with path.open('rb') as f:
+        if f.readline().strip()!=b'PF':
+            return '1 1 1'
+        w,h=map(int,f.readline().split())
+        if w!=h or w%2 or f.readline().strip()!=b'-1.0':
+            return '1 1 1'
+        atlas=np.fromfile(f,'<f4').reshape(h,w,3)
+    props=atlas[:h//2,:w//2]
+    if props[0,0,2]!=0 or not np.all(props==props[0,0]):
+        return '1 1 1'
+    tag=.125 if np.any(atlas[h//2:,w//2:]) else .25
+    values=props[0,0,:2]
+    # When a normal/tint tile remains sampled, preserve the original
+    # UNORM8 probability grid unless explicitly testing float weights.
+    if tag==.125 and not float_mix:
+        values=np.rint(values*255)/255
+    return ' '.join(format(x,'.9g') for x in (tag,*values))

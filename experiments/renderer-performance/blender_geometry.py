@@ -37,6 +37,8 @@ parser.add_argument('--studio-glass',action='store_true',help='approximate camer
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
 parser.add_argument('--studio-beckmann',action='store_true',help='sample supported textured Beckmann closures and share UV-scale bump atlases')
 parser.add_argument('--studio-glossy-bump',action='store_true',help='bake mesh-specific bump maps on textured glossy closures')
+parser.add_argument('--studio-ggx-mix-bump',action='store_true',help='Bake shared Bump on GGX mixes and retain float mix weights')
+parser.add_argument('--studio-constant-tiles',action='store_true',help='Store uniform layered material parameters in the Studio descriptor')
 parser.add_argument('--studio-share-maps',action='store_true',help='reuse identical generated texture paths')
 parser.add_argument('--studio-filter-displaced-color',action='store_true',help='prefilter displaced layered albedo with its height')
 parser.add_argument('--studio-film-filter',action='store_true',help='import supported Cycles Gaussian pixel filter')
@@ -441,10 +443,15 @@ with ExitStack() as stack:
                         if layered_color(m,path,mesh,len(slots),verts,matrix.to_3x3(),args.studio_beckmann,
                                          2048 if m.name in args.studio_detail else 512,
                                          args.studio_texture_filter=='box',args.studio_layered_detail,
-                                         args.studio_filter_displaced_color):
+                                         args.studio_filter_displaced_color,
+                                         args.studio_ggx_mix_bump):
                             converted[('layer',tag)]=tag
                             print('layered',m.name,tag)
-                            print('material',tag,'diffuse 1 1 1',file=out)
+                            params='1 1 1'
+                            if args.studio_constant_tiles:
+                                from blender_studio import constant_tiles
+                                params=constant_tiles(path,args.studio_ggx_mix_bump)
+                            print('material',tag,'diffuse',params,file=out)
                             print('albedo-map',tag,path.name,file=out)
                             slots.append(tag)
                             continue

@@ -253,16 +253,20 @@ vec3 wfSurface(vec4 a,vec3 ray,inout vec3 ng,out vec3 axis,out uint finish,out f
         glow=reuse ? subgroupBroadcastFirst(glow) : glow;
         c=reuse ? subgroupBroadcastFirst(c) : c;
 #else
-        vec3 props=studioTex(m,uv+vec2(0,.5));
-        glow=4.*studioTex(m,uv+vec2(.5,0));
+        // Reserved Studio atlas metadata: constant roughness and Mix factor.
+        vec3 props;
+        if(m.diffuse.r==0.125 || m.diffuse.r==0.25)
+            props=vec3(m.diffuse.gb,0.0);
+        else props=studioTex(m,uv+vec2(0,.5));
+        if(m.diffuse.r!=0.25) glow=4.*studioTex(m,uv+vec2(.5,0));
         vec3 c=studioTex(m,uv);
 #endif
         skin=props.b;
         vec3 extra=studioTex(m,uv+.5);
-        bool painted=extra.r>.999 && extra.g<.001 && abs(extra.b-.45)<.006 && skin==0.0;
+        bool painted=extra.r>.999 && extra.g<.001 && (abs(extra.b-.45)<.006 || abs(extra.b-.55)<.006) && skin==0.0;
         if(painted) {
             extra.gb=glow.rg*.25;
-            transmission.x=-5.0-clamp(glow.b*.25,0.0,1.0);
+            transmission.x=(extra.b<.5 ? -5.0 : -1.0)-clamp(glow.b*.25,0.0,1.0);
             glow*=0.0;
         }
 #ifdef WF_CLEAR_SHADOW
