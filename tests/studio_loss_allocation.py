@@ -1,0 +1,51 @@
+"""CPU checks for Studio pilot packing, overlapping proposals and lobe weights."""
+from pathlib import Path
+import sys
+
+import numpy as np
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/renderer-performance'))
+from studio_lamp_energy import allocation
+
+
+def test_allocation():
+    lamps=[[0]*16 for _ in range(10)]
+    lamps[2][7]=-1831
+    lamps[5][11]=10+9/256
+    rows=['10 0 1']+[' '.join(map(str,l)) for l in lamps]
+    before={f'light{i}':1. for i in range(1,11)}
+    after=dict(before)
+    assert allocation(rows,before,after)==rows
+    after.update(light10=.001,light1=.5,light9=.8)
+    result=allocation(rows,before,after)
+    word=-int(np.float32(result[6].split()[11]))
+    assert word&255==0x9a and (word>>8)&255==0x91
+    assert float(rows[6].split()[11])==10+9/256
+    assert (int(-float(allocation(rows,before,after,16,True)[6].split()[11]))>>8)&15==10
+    pa=((word>>16)&15)/64
+    pb=((word>>20)&15)/64
+    assert pa+pb==4/64
+    for leader in (0,8,9):
+        mass=.25
+        rest=1-mass-pa-pb
+        t=(np.arange(65536)+.5)/65536-mass
+        k=np.where(t<0,leader,np.where(t<pa,0,np.where(t<pa+pb,8,(t-pa-pb)*10/rest))).astype(int)
+        pdf=np.full(10,rest/10)
+        pdf[leader]+=mass
+        pdf[0]+=pa
+        pdf[8]+=pb
+        assert np.max(abs(np.bincount(k)/len(t)-pdf))<2/len(t)
+        assert abs(np.mean(1/pdf[k])-10)<.001
+
+
+def test_lobe_weights():
+    for p in (1/255,3/255,.08,.12):
+        q=min(.25,4*p)
+        assert np.isclose(q*(p/q),p)
+        assert np.isclose((1-q)*((1-p)/(1-q)),1-p)
+
+
+if __name__=='__main__':
+    test_allocation()
+    test_lobe_weights()
+    print('Loss allocation and lobe weights passed')

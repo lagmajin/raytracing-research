@@ -3410,12 +3410,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     float draw=wfRand(lobeSeed);
                     // Random cyclic shift of an odd-stride 256-stratum sequence.
                     // Keep the original mixture probability and throughput.
-                    if(transmission.z==1.0 && transmission.x<=-5.0 && metal<.125) {
+                    float glossyProbability=metal;
+                    if(transmission.z>=1.0 && transmission.x<=-5.0 && metal<.125) {
+                        if(transmission.z==2.0 && metal>0.0)
+                            glossyProbability=min(.25,4.0*metal);
                         uint scramble=wfSeed(i)^bounce*0xb5297a4du^(sampleNo>>8u)*0x68e31da4u^0x9216d5d9u;
                         draw=wfRand(scramble)+float((sampleNo*159u)&255u)*(1.0/256.0);
                         draw-=floor(draw);
                     }
-                    finish=draw<metal ? 3u : 0u;
+                    finish=draw<glossyProbability ? 3u : 0u;
+                    if(glossyProbability!=metal)
+                        dielectricWeight=finish==3u ? metal/glossyProbability : (1.0-metal)/(1.0-glossyProbability);
                 }
                 if(finish==3u) skin=0.0;
                 if(transmission.x<=-1.0) {
@@ -3987,6 +3992,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     float nearWindow=r2/max(1e-8,r2+dot(delta,delta));
                                     bool preferSun=lightCount>=7u && (bounce>0u || (nearWindow>.96 && wfLoad(studioBase+26u).w>0.0));
                                     float slot=bounce==0u ? wfLoad(studioBase+23u).w : 0.0;
+                                    // Negative exact 24-bit payload: dominant, local,
+                                    // two loss leaders, two 1/64 probability budgets.
+                                    uint plan=uint(clamp(-slot,0.0,16777215.0));
+                                    if(plan!=0u) slot=float(plan&15u)+float((plan>>4u)&15u)/256.0;
                                     uint dominant=uint(max(0.0,slot-1.0));
                                     float mass=0.0;
                                     if(!preferSun && bounce==0u && slot>0.0 && dominant<lightCount) {
@@ -4060,9 +4069,22 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         }
                                     }
                                     float basePick=max(0.0,pick-adapt)/(1.0-adapt);
-                                    k=pick<adapt ? learned : basePick<mass ? dominant : min(lightCount-1u,uint(max(0.0,basePick-mass)*float(lightCount)/(1.0-mass)));
-                                    total=float(lightCount);
-                                    chosen=1.0-mass+(k==dominant ? mass*total : 0.0);
+                                    if(plan!=0u && mass<.5 && adapt==0.0 && finish==0u) {
+                                        uint idA=clamp((plan>>8u)&15u,1u,lightCount);
+                                        uint idB=clamp((plan>>12u)&15u,1u,lightCount);
+                                        float pa=float((plan>>16u)&15u)/64.0;
+                                        float pb=float((plan>>20u)&15u)/64.0;
+                                        float rest=1.0-mass-pa-pb;
+                                        float t=basePick-mass;
+                                        k=t<0.0 ? dominant : t<pa ? idA-1u : t<pa+pb ? idB-1u :
+                                            min(lightCount-1u,uint(max(0.0,t-pa-pb)*float(lightCount)/rest));
+                                        total=float(lightCount);
+                                        chosen=rest+total*((k==dominant ? mass : 0.0)+(k+1u==idA ? pa : 0.0)+(k+1u==idB ? pb : 0.0));
+                                    } else {
+                                        k=pick<adapt ? learned : basePick<mass ? dominant : min(lightCount-1u,uint(max(0.0,basePick-mass)*float(lightCount)/(1.0-mass)));
+                                        total=float(lightCount);
+                                        chosen=1.0-mass+(k==dominant ? mass*total : 0.0);
+                                    }
                                     // Evaluate the original estimator through its
                                     // nonlinear limiter before applying p_base / p_mix.
                                     if(adapt>0.0)
@@ -4119,6 +4141,15 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 // every point on it. Leave the single-draw accumulator empty.
                                 if(daylight && center.w==0.0 && dot(cross(Uaxis,Vaxis),center.xyz-org)>1e-5)
                                     continue;
+                                // For a one-sided diffuse receiver the dot product
+                                // attains its maximum at a rectangle corner. Use a
+                                // scale-dependent guard around the horizon.
+                                if(daylight && center.w==0.0 && finish==0u) {
+                                    V offsetP=center.xyz-org;
+                                    float upper=dot(n,offsetP)+.5*(abs(dot(n,Uaxis))+abs(dot(n,Vaxis)));
+                                    V extentP=abs(center.xyz)+abs(org)+abs(Uaxis)+abs(Vaxis);
+                                    if(upper < -2e-6*dot(abs(n),extentP)) continue;
+                                }
                                 float smoothing=center.w==1.0 ? Uaxis.x : 0.0;
                                 if(center.w==1.0) Uaxis=V(0,0,0);
                                 float areaDensity=1.0;
@@ -4201,7 +4232,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(finish==4u && dot(dir,n)<0.0) org=p-n*1e-5;
                         w*=finish==4u ? abs(dot(dir,n)) : max(dot(dir,n),0.0);
                         if(dist>3e-5 && max(w.x,max(w.y,w.z))>0.0) {
-                            if(!fusedShadow && visMode<5u) {
+                            if(!fusedShadow && !ignoreShadow && visMode<5u) {
                                 wfStore(4u*size+i,F(org,dist-2e-5));
 #ifdef WF_SHADOW_FILTER
                                 V an=abs(n);

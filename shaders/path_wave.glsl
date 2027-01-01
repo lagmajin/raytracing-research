@@ -267,10 +267,10 @@ vec3 wfSurface(vec4 a,vec3 ray,inout vec3 ng,out vec3 axis,out uint finish,out f
             props=vec3(extra.r,1.0,0.0);
             extra.r=.75;
         }
-        if(m.diffuse.r==.375 || m.diffuse.r==.625) {
+        if(m.diffuse.r==.375 || m.diffuse.r==.625 || m.diffuse.r==.875) {
             glow=4.0*extra.gbr;
             extra=vec3(1.0,0.0,.45);
-            transmission.z=m.diffuse.r==.625 ? 1.0 : 0.0;
+            transmission.z=m.diffuse.r==.875 ? 2.0 : m.diffuse.r==.625 ? 1.0 : 0.0;
         }
         skin=props.b;
         bool painted=extra.r>.999 && extra.g<.001 && (abs(extra.b-.45)<.006 || abs(extra.b-.55)<.006) && skin==0.0;

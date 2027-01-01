@@ -1505,3 +1505,61 @@ References: [PBRT stratification](https://pbr-book.org/3ed-2018/Monte_Carlo_Inte
 [Cycles shader selection](https://github.com/blender/blender/blob/main/intern/cycles/kernel/integrator/surface_shader.h).
 Independent implementation. Issue heads #52 and sub1 #22 and sub1 tip
 63cb3cd unchanged, no new source adopted.
+
+## Loss-aware lamp pilot and sparse glossy sampling
+
+Run python experiments/renderer-performance/studio_lamp_energy.py scene.rt
+--allocate [--backend dxr|vulkan] on an unmodified Studio window-guide export.
+This is an offline pilot, two 48 spp transport passes per API plus host
+layer reduction. It writes new sibling scene-adaptive-API.rt and .wfl
+files and does not update existing profiles or track changes during rendering.
+Recompute after edits. Requires 6–15 analytic lights and standard sample limits.
+The two highest positive deficits times retained fraction receive square-root
+weighted bonuses (default 4/64 total). A negative 24-bit integer in the guide
+slot stores four one-based indices and two budgets, each four bits. Only
+primary diffuse daylight draws with mass < .5 and no temporal adaptation
+use the bonus. The uniform tail retains support. Sum all PMF terms when
+IDs coincide. The original clamp stays active, so the expectation may change.
+No claim of unbiased recovery. The existing paired measurement is extended
+with explicit signed loss and proposal generation, not a per-frame counter.
+
+Classroom RTX 4070 Ti. Before/after spatial mean luminance (48 spp pilot):
+DXR sun .06678/.03912, shadowless exterior panel .06155/.000390,
+board panel .00837/.00514. Vulkan .06670/.03912, .06156/.000390,
+.00837/.00514 respectively. Both produced the same guarded profile.
+Diagnose all lights including indirect transport before assuming the worst
+global loss belongs to a visible surface.
+
+1920x1080, 512 spp (32 x 16), depth 5 seed 42, resident 3-draw GPU medians
+excluding pilot, export, readback, OIDN and save. Same guided/oriented64
+and Vulkan daylight setup. Saved Cycles 1024 linear and 512 display references.
+
+| Mode | DXR / Vulkan ms | Linear RMSE DXR / Vulkan | OIDN display MAE |
+|---|---|---|---|
+| raw deficit 16/64 (early trial, all primary finishes) |5363 / 4255|.118360 / .118344|7.877 / 7.878|
+| raw plus glossy boost |5374 / 4247|.118360 / .118344|7.875 / 7.876|
+| guarded 4/64 diffuse only |5391 / 4294|.113140 / .113127|7.372 / 7.374|
+| final shader, previous settings |5391 / 4317|.110237 / .110226|7.036 / 7.040|
+| final shader, glossy boost only |5391 / 4298|.110237 / .110226|7.036 / 7.040|
+
+The guarded pilot improved DXR mean RGB .22050 -> .22508 (reference .22491)
+but worsened spatial error. Leave it experimental. The early raw trial
+predates the diffuse guard. Final shader skips redundant shadowless queue
+writes and rejects diffuse rectangles entirely below the horizon with a
+scale-dependent margin. Baseline and boosted HDR each matched the prior
+corresponding images exactly after horizon rejection. No repeatable overall
+speed win: previous session 5236/4181 ms was faster, not an interleaved run.
+
+Add --studio-boost-gloss to the previous stratified packed export. Descriptor
+.875 boosts rare Beckmann probabilities p below .125 to q=min(.25,4p).
+Multiply throughput by p/q or (1-p)/(1-q). This preserves the mixture before
+nonlinear limits. Leather MAE raw 8.617 -> 7.633 / 8.618 -> 7.586, OIDN
+7.836 -> 6.698 / 7.836 -> 6.718. Clasp 9.354 -> 8.698 / 9.439 -> 8.899.
+Leather vertical difference after OIDN 1.384 -> 1.522 / 1.316 -> 1.375 vs
+1.057. Keep optional. One seed cannot establish image variance. No CPU
+renderer or Mitsuba rerun. The re-export matched all 92 input files.
+
+Related [adaptive direct illumination](https://cgg.mff.cuni.cz/~jaroslav/papers/2016-directillum/index.htm)
+and [Cycles light tree](https://github.com/blender/blender/blob/main/intern/cycles/kernel/light/tree.h).
+Independent two-leader heuristic, no external code port. Issue heads #52,
+sub1 #22 and sub1 63cb3cd unchanged.

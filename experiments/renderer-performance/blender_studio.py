@@ -1140,7 +1140,7 @@ def constant_tiles(path,float_mix=False):
         values=np.rint(values*255)/255
     return ' '.join(format(x,'.9g') for x in (tag,*values))
 
-def pack_studio_tiles(scene, stratify=False):
+def pack_studio_tiles(scene, stratify=False, boost=False):
     """Classify generated, unshared Studio atlases before deduplication."""
     lines=scene.read_text().splitlines()
     counts={}
@@ -1168,7 +1168,7 @@ def pack_studio_tiles(scene, stratify=False):
         if fields[3]=='0.125' and np.all(extra==np.array([1,0,.45],dtype='f')):
             # Auxiliary XY normal and tint become a single tint/XY tile.
             extra[:]=aux[:,:,[2,0,1]]
-            tag='.625' if stratify else '.375'
+            tag='.875' if boost else '.625' if stratify else '.375'
             rewrite=True
         elif not np.any(aux):
             if np.all(props==props[0,0]):

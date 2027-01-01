@@ -25,7 +25,7 @@ def develop(blend, film, output, ev=0):
 
 def export_studio(blend, dest, size=None, *, analytic_lights=False, emissive_surfaces=False, sample_clamp=None, window_guide=False, layered_color=False, layered_detail=False,
                   film_filter=False, share_maps=False, filter_displaced_color=False, constant_tiles=False, ggx_mix_bump=False,
-                  pack_attributes=False, stratify_gloss=False, local_panel=False):
+                  pack_attributes=False, stratify_gloss=False, local_panel=False, boost_gloss=False):
     script=Path(__file__).resolve().parents[1]/'experiments/renderer-performance/blender_geometry.py'
     flags=['--film-size',*map(str,size)] if size else []
     if film_filter:
@@ -34,6 +34,8 @@ def export_studio(blend, dest, size=None, *, analytic_lights=False, emissive_sur
         flags.append('--studio-local-panel')
     if pack_attributes:
         flags.append('--studio-pack-attributes')
+    if boost_gloss:
+        flags.append('--studio-boost-gloss')
     if stratify_gloss:
         flags.append('--studio-stratify-gloss')
     if ggx_mix_bump:
