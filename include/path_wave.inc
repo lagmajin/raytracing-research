@@ -478,6 +478,18 @@ float studioHidden(V d,F frame) {
 // One lane owns each path at a given stage. Keep the selected light in the
 // unused split-share slot until its shadow test has returned.
 uint wfLayerCount(uint size){return uint(wfLoad((wfBasePlanes()+3u)*size).x);}
+// Include directional unlit emitters in the same transport partition as glow.
+void wfRecordEmission(uint size,uint i,uint bounce,V emitted) {
+    uint count=wfLayerCount(size);
+    if(bounce>=2u || (bounce==0u && count>=3u)) {
+        uint slot=wfHistory(size,i)+(bounce==0u ? 1u : count+1u)*size;
+        for(uint k=0u;k<3u;++k) {
+            F data=wfLoad(slot+k*size);
+            data.w+=emitted[k];
+            wfStore(slot+k*size,data);
+        }
+    }
+}
 void wfLayerAdd(uint size,uint i,uint light,uint bounce,V value) {
     uint base=wfHistory(size,i)+size;
     wfAcc(base+light*size,value);
@@ -1011,8 +1023,17 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
         if(abs(z)<1e-4 || area<=0.0 || dot(n,center)<=0.0) return;
         float q=min(.375,.5*area*abs(z)*dot(n,center)/(r2*r2));
         if(q<.005) return;
+        // Split the clipped u interval at zero tangent slope. Normalize the
+        // two constant radiances by their actual widths, including empty bins.
+        float sky=count>=7u ? wfLoad(base+27u).w : 0.0;
+        sky=sky>=.125 && sky<=.875 ? sky : .5;
+        float cut=clamp(-dot(lo,mask.yzx)/dot(hi-lo,mask.yzx),0.0,1.0);
+        float normSky=cut*(1.0-sky)+(1.0-cut)*sky;
         if(wfRand(key)<q) {
-            V offset=halfSize*(mask.yzx*(2.0*a-1.0)+mask.zxy*(2.0*b-1.0));
+            float sampleU=a*normSky;
+            float leftMass=cut*(1.0-sky);
+            float warp=sampleU<leftMass ? sampleU/(1.0-sky) : cut+(sampleU-leftMass)/sky;
+            V offset=halfSize*(mask.yzx*(2.0*warp-1.0)+mask.zxy*(2.0*b-1.0));
             dir=normalize(center+offset);
         }
         float cosine=max(0.0,dot(n,dir));
@@ -1022,7 +1043,7 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
             float t=z/den;
             V diff=abs(dir*t-center)-halfSize;
             if(dot(max(diff,V(0,0,0)),V(1,1,1)-mask)==0.0)
-                extra=t*t/(area*abs(den));
+                extra=t*t/(area*abs(den))*((dot(dir,mask.yzx)<0.0 ? 1.0-sky : sky)/normSky);
         }
         pdf=(1.0-q)*cosine*.318309886+q*extra;
         throughput*=cosine*.318309886/max(pdf,1e-12);
@@ -3170,15 +3191,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 V emitted=wfLimitStudio(beta*glow,studioBase,studio,max(1u,bounce)-1u,1.0)/wfNorm;
                 wfAdd(size,i,emitted,bounce,0.0);
 #ifdef WF_LIGHT_LAYERS
-                // A first continuation landing on emission is direct light.
-                if(bounce>=2u) {
-                    uint slot=wfHistory(size,i)+(wfLayerCount(size)+1u)*size;
-                    for(uint k=0u;k<3u;++k) {
-                        F data=wfLoad(slot+k*size);
-                        data.w+=emitted[k];
-                        wfStore(slot+k*size,data);
-                    }
-                }
+                wfRecordEmission(size,i,bounce,emitted);
 #endif
             }
             beta*=dielectricWeight;
@@ -3229,6 +3242,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 if(kind==4u) {
                     V emitted=wfLimitStudio(beta*tint,studioBase,studio,max(1u,bounce)-1u,1.0);
                     wfAdd(size,i,emitted/wfNorm,bounce,0.0);
+#ifdef WF_LIGHT_LAYERS
+                    wfRecordEmission(size,i,bounce,emitted/wfNorm);
+#endif
                 }
                 else if(dot(hit.xyz,d.xyz)<0.0) {
                     float projected;

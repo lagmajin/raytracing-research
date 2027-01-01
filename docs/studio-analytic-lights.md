@@ -32,6 +32,71 @@ export is needed. No change to the sun's strength, exposure or color.
   image-driven bump are baked as described below. The sampled desk surfaces use
   diffuse closures, so no extra specular coat was added.
 
+### Sky luminance split and energy accounting
+
+Re-export with --studio-window-guide. For the largest eligible opening
+and at least seven lamps, project the linear sky probe onto the emitting
+hemisphere of its first triangle. Integrate luminance times solid angle
+and projected cosine on either side of one tangent axis. Save the positive
+fraction (bounded to 1/8 through 7/8) in lamp seven's spare V.w. Missing
+data defaults to equal weights. Reweight both bins by their actual widths
+on the clipped rectangle before selecting a point. Both cosine and portal
+draws evaluate the same mixture. This two-bin proposal is a low-order
+experiment inspired by [portal sampling](https://www.benedikt-bitterli.me/pmems.html),
+not a full rectified environment map. It misses narrow peaks and assumes
+consistent winding. No external code was imported. Classroom fraction
+0.520423, so little change is expected here.
+
+For a Studio export with three or more lamps, opaque camera hits on
+emission use three spare lamp alpha lanes. Include unlit sky hits after
+two or more scatterings in indirect emission, previously omitted. The
+new transport_direct and camera_emission are diagnostic subsets. Never
+add them on top of a Light Mix. Direct includes the remaining residual.
+This partition assumes no untracked environment or medium contribution.
+Closure checks the arithmetic, not the path classification in isolation.
+
+```
+python experiments/renderer-performance/blender_reference.py scene.blend passes.exr --passes --samples 512 --depth 3
+python experiments/renderer-performance/studio_energy.py passes.exr scene.rt --spp 48 --depth 5
+```
+
+Classroom 1920x1080, RTX 4070 Ti, Blender 4.3 OptiX, no denoise. Cycles
+direct and indirect sum diffuse, glossy and transmission times their
+respective colors. Compare linear mean Rec.709 Y before display. Integrator
+depth settings differ and these are not identical BSDFs or sample budgets.
+
+|Film|Camera + environment|Direct|Indirect|Beauty|
+|---|---:|---:|---:|---:|
+|Cycles|.023663|.148749|.053033|.225445|
+|DXR|.023630|.118577|.051752|.193959|
+|Vulkan|.023621|.119156|.054082|.196860|
+
+Closure RGB MAE below 6e-8. On the old export, corrected DXR indirect
+includes .027941 emission in addition to .023834 explicit bounced lamps.
+Turning off only the direct clamp (second lamp U.w from -16.5 to 0 on
+a diagnostic copy) raised direct Y to .195645 / .196267, while indirect
+was .051733 / .054062. This isolates a large sensitivity to clamping,
+not a unique explanation for the different direct sample distributions.
+The source limits remain in place. A long-axis area proposal trial raised
+DXR window signed P99 to .648 and was rejected.
+
+Four interleaved runs as below, against 5553943. Same preflight check.
+Fresh .blend exports matched both pre-exported PFM files byte for byte.
+
+|API|Old GPU ms|Sky split GPU ms|Linear RGB RMSE old / new|
+|---|---|---|---|
+|DXR|386.886 396.476 525.423 446.742|504.825 370.818 462.256 469.234|.146342 / .146334|
+|Vulkan|477.762 463.731 568.123 554.958|407.857 433.186 560.540 502.456|.146190 / .146184|
+
+An async lookahead request in the DXR trial did not activate on this
+shader route. The shipped --dxr-flow option instead connects existing
+fence-timed batch pacing. Four subsequent --gpu-quiet --dxr-flow runs
+510.435 496.618 467.749 527.493 ms, population SD 21.88 vs 49.45 ms
+unpaced, median 503.53 vs 465.75 ms. Identical PFMs. Different load
+windows and sample size prevent a causal stability claim. Keep optional.
+No single-backend speed guarantee. Issue 32 concerns spectral LED
+metamers and is outside this RGB sky test.
+
 ### Local portal proposal and bounded GPU admission
 
 On the primary diffuse bounce, intersect the window proposal with a

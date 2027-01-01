@@ -8,10 +8,16 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'experiments/renderer-performance'))
-from blender_studio import bake_detail
+from blender_studio import bake_detail, sky_split
 
 
 def check():
+    probe = np.ones((32,64,3))
+    for axis in range(3):
+        np.testing.assert_allclose(sky_split(probe,axis,1), .5)
+    probe[:,32:] *= 3
+    np.testing.assert_allclose(sky_split(probe,0,1), .75)
+    np.testing.assert_allclose(sky_split(probe*0,0,1), .5)
     vertices = [Vector(p) for p in ((0,0,0),(2,0,0),(0,1,0))]
     uv = [Record(uv=v) for v in ((0,0),(1,0),(0,1))]
     tri = Record(loops=(0,1,2), vertices=(0,1,2), material_index=0)

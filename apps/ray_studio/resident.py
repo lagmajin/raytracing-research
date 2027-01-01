@@ -309,6 +309,9 @@ def transport(scene,folder,opts,spp,*,guides=False):
         # Transport partition independent of the explicit-light mix partition.
         layers['transport_indirect'] = layers['aov_bounced']+layers['indirect_emission']
         layers['transport_other'] = layers['remainder']-layers['indirect_emission']
+        if count >= 3:
+            layers['camera_emission'] = np.moveaxis(stack[:3,:,:,3],0,-1).copy()
+            layers['transport_direct'] = layers['aov_direct']+layers['transport_other']-layers['camera_emission']
         return layers
     for path in sorted(folder.glob('transport.pfm.*.pfm')):
         source,lobe = path.name[len('transport.pfm.'):-4].split('.')

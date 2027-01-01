@@ -85,7 +85,7 @@ def lamp_power(lamp):
     return rgb*power,smooth
 
 
-def surface_emitters(materials, dest):
+def surface_emitters(materials, dest, probes=None):
     """Collect hit-only emitters before evaluating the geometry depsgraph."""
     from blender_sky import portal_map
     result={}
@@ -136,6 +136,8 @@ def surface_emitters(materials, dest):
             with path.open('rb') as f:
                 header=b''.join(f.readline() for _ in range(3))
                 values=np.fromfile(f,dtype='<f4').reshape(-1,3)
+            if probes is not None:
+                probes[path]=values.reshape(256,512,3)
             rgb=np.maximum(values.max(axis=0),1e-6)
             with path.open('wb') as f:
                 f.write(header)
@@ -507,13 +509,30 @@ def apply_rgb_curve(node,rgb):
     return result.clip(0,1)
 
 
+def sky_split(rgb, thin, side):
+    """Positive tangent hemisphere mass in the renderer's reflected sky lookup."""
+    h,w=rgb.shape[:2]
+    theta=(np.arange(h)+.5)[:,None]*(np.pi/h)
+    phi=((np.arange(w)+.5)/w-.5)*(2*np.pi)
+    # Input is the bottom-up Blender film. Reflecting about the axis-aligned
+    # portal changes only the normal coordinate, leaving the tangent unchanged.
+    positive=(np.sin(phi)>0, np.cos(phi)>0, np.cos(theta)<0)[thin]
+    # Back hits reflect toward the hemisphere opposite the geometric normal.
+    normal=(np.sin(theta)*np.cos(phi), -np.cos(theta), np.sin(theta)*np.sin(phi))[thin]
+    weight=np.maximum(rgb @ [.2126,.7152,.0722],0)*np.sin(theta)*np.maximum(-side*normal,0)
+    total=weight.sum()
+    if not np.isfinite(total) or total<=0:
+        return .5
+    return float(np.clip((weight*positive).sum()/total,.125,.875))
+
+
 def pack_window(path, windows):
     """Pack the largest thin sky opening into unused W lanes of lights 3–6."""
     lines=path.read_text().splitlines()
     if len(lines)<7 or not windows:
         return False
     best=None
-    for lo,hi in windows:
+    for lo,hi,probe,normal in windows:
         half=(hi-lo)*.5
         thin=min(range(3),key=lambda i:half[i])
         if half[thin]>max(half)*1e-5:
@@ -521,7 +540,7 @@ def pack_window(path, windows):
         half[thin]=0
         area=4*half[(thin+1)%3]*half[(thin+2)%3]
         if area>1e-8 and (best is None or area>best[0]):
-            best=(area,(lo+hi)*.5,half)
+            best=(area,(lo+hi)*.5,half,probe,thin,normal[thin])
     if not best:
         return False
     # Reserve a fraction of the proposals for the strongest area emitter.
@@ -541,6 +560,9 @@ def pack_window(path, windows):
         suns=[(sum(float(v) for v in row.split()[12:15]),index)
               for index,row in enumerate(lines[1:],1) if float(row.split()[3]) in (2,6)]
         metadata.append(max(suns,default=(0,0))[1])
+        # Spare V.w of light seven. Zero remains the legacy uniform guide.
+        if best[3] is not None and float(lines[7].split()[11])==0:
+            metadata.append(sky_split(best[3],best[4],np.sign(best[5])))
     for j,value in enumerate(metadata):
         idx=3+j//2
         fields=lines[idx].split()

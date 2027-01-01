@@ -147,9 +147,10 @@ def xyz(v):
 
 args.output.parent.mkdir(parents=True,exist_ok=True)
 emitters={}
+probes={}
 if args.studio_emissive_surfaces:
     from blender_studio import surface_emitters
-    emitters=surface_emitters(bpy.data.materials,args.output)
+    emitters=surface_emitters(bpy.data.materials,args.output,probes if args.studio_window_guide else None)
 def texture(m):
     if not m.node_tree:
         return None
@@ -377,7 +378,9 @@ with ExitStack() as stack:
                 if args.studio_window_guide and image and len(obj.material_slots)==1 and verts:
                     lo=Vector(min(v[i] for v in verts) for i in range(3))
                     hi=Vector(max(v[i] for v in verts) for i in range(3))
-                    windows.append((lo,hi))
+                    if mesh.loop_triangles:
+                        a0,b0,c0=(verts[k] for k in mesh.loop_triangles[0].vertices)
+                        windows.append((lo,hi,probes.get(image),(b0-a0).cross(c0-a0)))
                 if image and (not obj.visible_camera or not obj.visible_shadow):
                     prefix=('skyNoCast' if obj.visible_camera else
                             'skyNoView' if obj.visible_shadow else 'skyHidden')

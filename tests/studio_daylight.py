@@ -2,7 +2,7 @@
 import numpy as np
 
 
-def check_window(q=.25, clipped=False):
+def check_window(q=.25, clipped=False, sky=.5):
     # Unit diffuse receiver at the origin, window in z=2. Estimate unit
     # radiance over the entire hemisphere, including non-window directions.
     rng = np.random.default_rng(351)
@@ -13,7 +13,12 @@ def check_window(q=.25, clipped=False):
     r = np.sqrt(a)
     x, y, z = r*np.cos(2*np.pi*b), r*np.sin(2*np.pi*b), np.sqrt(1-a)
     guided = pick < q
-    x[guided] = width*a[guided]-2
+    cut = 2/width
+    left = cut*(1-sky)
+    norm = left+(1-cut)*sky
+    pick_u = a[guided]*norm
+    u = np.where(pick_u < left, pick_u/(1-sky), cut+(pick_u-left)/sky)
+    x[guided] = width*u-2
     y[guided] = 2*b[guided]-1
     z[guided] = 2
     length = np.sqrt(x*x+y*y+z*z)
@@ -22,7 +27,7 @@ def check_window(q=.25, clipped=False):
     in_y = np.abs(2*y/z) <= 1
     inside = (2*x/z >= -2) & (2*x/z <= right) & in_y
     proposal = inside & (2*x/z <= width-2)
-    pdf = (1-q)*cosine/np.pi + q*proposal*t*t/(2*width*cosine)
+    pdf = (1-q)*cosine/np.pi + q*proposal*t*t/(2*width*cosine)*np.where(x<0,1-sky,sky)/norm
     weight = cosine/(np.pi*pdf)
     np.testing.assert_allclose(weight.mean(), 1, atol=.003)
     # Integrate the aperture independently in area measure.
@@ -46,5 +51,7 @@ def check_lamps():
 if __name__ == '__main__':
     check_window()
     check_window(.375, True)
+    for sky in (.125, .52, .875):
+        check_window(.375, True, sky)
     check_lamps()
     print('Window and discrete lamp mixtures verified before clamping')
