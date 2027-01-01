@@ -74,3 +74,32 @@ for i in (0,73,152,255):
     assert max(abs(x-y) for x,y in zip(actual[:3],expected[:3]))<1e-5
 assert float(rows[259].split()[0])>float(rows[-1].split()[0])
 print('Principled, chained ramps, UV roughness, anisotropy and bump passed')
+
+# Linear Overlay + Bright/Contrast before glossy evaluation.
+import numpy as np
+from blender_studio import uv_graph
+from mathutils import Matrix
+mesh=bpy.data.meshes.new('paint test')
+mesh.from_pydata([(0,0,0),(1,0,0),(0,1,0)],[],[(0,1,2)])
+layer=mesh.uv_layers.new()
+for loop,coord in zip(layer.data,[(0,0),(1,0),(0,1)]):
+    loop.uv=coord
+paint=mesh.color_attributes.new('ink','FLOAT_COLOR','CORNER')
+for loop in paint.data:
+    loop.color=(.25,.5,.75,1)
+attr=nodes.new('ShaderNodeAttribute')
+attr.attribute_name='ink'
+bright=nodes.new('ShaderNodeBrightContrast')
+bright.inputs['Bright'].default_value=.1
+tree.links.new(attr.outputs['Color'],bright.inputs['Color'])
+overlay=nodes.new('ShaderNodeMix')
+overlay.data_type='RGBA'
+overlay.blend_type='OVERLAY'
+overlay.inputs[0].default_value=1
+tree.links.new(bright.outputs[0],overlay.inputs[6])
+tree.links.new(attr.outputs['Color'],overlay.inputs[7])
+sink=nodes.new('ShaderNodeBsdfDiffuse')
+tree.links.new(overlay.outputs[2],sink.inputs['Color'])
+evaluate,_=uv_graph(8,False,(mesh,0,None,Matrix.Identity(3)))
+np.testing.assert_allclose(evaluate(sink.inputs['Color'])[1,1],[.175,.6,.925],atol=1e-6)
+print('Layered linear color passed')

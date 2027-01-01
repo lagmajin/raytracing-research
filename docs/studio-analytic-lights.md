@@ -1205,3 +1205,52 @@ No measured quality win. GPU ranges overlap on Vulkan. Mapping and
 corner normal tests passed. Issues #52/#32 and sub1 #22/#10 unchanged.
 Sub1 63cb3cd5 concerns Julia polynomial bounds and tensor algebra,
 not ported or benchmarked here.
+
+## Layered UV color on Studio surfaces
+
+Use --studio-layered-color with tools/render.py on Blender input or with
+blender_geometry.py. The shared importer bakes active UV images, linear
+POINT/CORNER paint, Overlay, constant Bright/Contrast, two-stop linear
+ramps and RGB curves into the existing Studio atlas where supported.
+Glossy uses the existing metal and bump encoding. Diffuse plus neutral
+gloss uses the authored mixture weight and spatially varying neutral
+gloss. No scene, camera or material name selects the conversion.
+
+This is an approximation. UV collisions keep the last triangle, uncovered
+paint defaults to neutral, and filtering a baked nonlinear graph differs
+from evaluating it on filtered inputs. Mixed closure normals and displacement
+are not encoded by this diffuse/gloss sentinel. A missing attribute or
+unsupported graph falls through to the previous importer. See
+[Avoiding Texture Seams by Discarding Filter Taps](https://jcgt.org/published/0002/02/07/)
+and [pbrt texture filtering](https://www.pbr-book.org/4ed/Textures_and_Materials/Texture_Sampling_and_Antialiasing)
+for filtering considerations. No external code incorporated.
+
+Classroom, RTX 4070 Ti, Studio analytic lights, hair, glass normal,
+emissive surfaces, window guide, displacement bump, portal mask and
+Beckmann, default box filter. 1920x1080, depth 5, seed 42, 32 x 16 spp,
+tools/studio_visibility.py base, DXR guided and Vulkan oriented64.
+Three resident GPU draws per variant, median ms excludes load, output
+and OIDN. Separate runs, no claim of statistical significance. Re-export
+with the option off matched prior scene.rt, obj, wfl and PFM maps bytewise.
+
+| API | ms off / on | HDR RGB RMSE vs Cycles 1024 off / on | Standard OIDN MAE vs Cycles 512 off / on |
+|---|---:|---:|---:|
+| DXR | 5149.5 / 5626.8 | .113807 / .113723 | 7.562 / 7.449 |
+| Vulkan | 4837.1 / 4896.5 | .113801 / .113713 | 7.569 / 7.450 |
+
+Display RGB MAE in 8-bit levels, rectangles from top left, including surrounding pixels.
+
+| x y w h | DXR off / on | Vulkan off / on |
+|---|---:|---:|
+| Leather 748 501 22 10 | 16.83 / 7.93 | 16.83 / 7.99 |
+| Pole 737 610 5 18 | 7.40 / 2.11 | 21.15 / 2.07 |
+| Clasp 752 514 9 7 | 28.62 / 21.08 | 28.66 / 21.01 |
+| Door 240 260 150 460 | 9.30 / 7.01 | 9.36 / 7.07 |
+
+The clasp still lacks the bright reflected highlight. Keep opt-in for
+quality. Albedo bindings grew from 62 to 81. An earlier indiscriminate
+per-mesh bake produced 419 PFMs, exceeded the 255 DXR map limit and
+failed Vulkan allocation. Restricting conversion to Overlay or glossy
+ramp candidates avoids that failure here. An additional tangent-bump
+variant used 136 bindings and took 6191 / 4895 ms DXR / Vulkan.
+No new relevant issue or sub1 update at review (63cb3cd5).

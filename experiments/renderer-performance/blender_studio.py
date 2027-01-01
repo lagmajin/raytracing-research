@@ -455,13 +455,7 @@ def glossy_uv_scale(mesh,slot,verts):
     return 2.**(round(2*np.log2(world/uv_area))/4)
 
 
-def glossy_image_map(surface,path,size,box,geometry,beckmann=False):
-    """Bake UV-driven isotropic Glossy into the Studio metal atlas."""
-    if surface.mute or not surface.inputs['Color'].is_linked:
-        return False
-    aniso=surface.inputs.get('Anisotropy')
-    if aniso and (aniso.is_linked or aniso.default_value!=0):
-        return False
+def uv_graph(size,box,paint):
     cache={}
     def rgb(sock):
         node=source(sock)
@@ -473,11 +467,25 @@ def glossy_image_map(surface,path,size,box,geometry,beckmann=False):
             return cache[node]
         if node.type=='TEX_IMAGE' and active_uv(node) and node.projection=='FLAT' and node.extension=='REPEAT':
             value=image_pixels(node,size,box)
+        elif paint and node.type=='ATTRIBUTE' and node.attribute_type=='GEOMETRY' and sock.links[0].from_socket.name=='Color':
+            mesh,slot,verts,transform=paint
+            if node.attribute_name not in mesh.color_attributes:
+                raise ValueError
+            # Overlay on middle grey returns the interpolated linear attribute.
+            grey=np.full((size,size,3),.5,dtype='f')
+            value=bake_detail(grey,None,mesh,slot,verts,transform,(node.attribute_name,1),None)
+        elif paint and node.type=='BRIGHTCONTRAST' and not any(x.is_linked for x in node.inputs[1:]):
+            c=node.inputs['Contrast'].default_value
+            value=np.maximum(0,(1+c)*rgb(node.inputs['Color'])+node.inputs['Bright'].default_value-.5*c)
         elif node.type=='CURVE_RGB' and not node.inputs['Fac'].is_linked:
             value=apply_rgb_curve(node,rgb(node.inputs['Color']))
-        elif node.type=='MIX' and node.data_type=='RGBA' and node.blend_type in ('MIX','MULTIPLY') and not node.inputs[0].is_linked:
+        elif node.type=='MIX' and node.data_type=='RGBA' and node.blend_type in (('MIX','MULTIPLY','OVERLAY') if paint else ('MIX','MULTIPLY')) and not node.inputs[0].is_linked:
             a,b=rgb(node.inputs[6]),rgb(node.inputs[7])
             f=node.inputs[0].default_value
+            if node.clamp_factor:
+                f=np.clip(f,0,1)
+            if node.blend_type=='OVERLAY':
+                b=np.where(a<.5,2*a*b,1-2*(1-a)*(1-b))
             value=a+f*((a*b if node.blend_type=='MULTIPLY' else b)-a)
         elif node.type=='VALTORGB' and node.color_ramp.interpolation=='LINEAR' and len(node.color_ramp.elements)==2:
             a,b=node.color_ramp.elements
@@ -485,6 +493,8 @@ def glossy_image_map(surface,path,size,box,geometry,beckmann=False):
             value=np.array(a.color[:3])+t[...,None]*(np.array(b.color[:3])-a.color[:3])
         else:
             raise ValueError
+        if node.type=='MIX' and node.clamp_result:
+            value=value.clip(0,1)
         cache[node]=value
         return value
 
@@ -496,6 +506,58 @@ def glossy_image_map(surface,path,size,box,geometry,beckmann=False):
             return np.maximum(0,scalar(node.inputs[0]))**node.inputs[1].default_value
         return rgb(sock)@np.array([.2126,.7152,.0722],dtype='f')
 
+    return rgb,scalar
+
+
+def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=True):
+    """Flatten static UV graphs only. Leave unsupported closures to the old importer."""
+    from mathutils import Matrix
+    out=next((n for n in material.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
+              and n.is_active_output and n.target in ('ALL','CYCLES')),None)
+    root=source(out.inputs['Surface']) if out else None
+    if not root or root.mute:
+        return False
+    paint=(mesh,slot,verts,Matrix.Identity(3))
+    if root.type=='BSDF_GLOSSY':
+        return glossy_image_map(root,path,size,box,(*paint,linear),beckmann,paint)
+    if root.type!='MIX_SHADER' or root.inputs[0].is_linked:
+        return False
+    a,b=map(source,root.inputs[1:3])
+    if not a or not b or a.mute or b.mute or a.type!='BSDF_DIFFUSE' or b.type!='BSDF_GLOSSY':
+        return False
+    f=root.inputs[0].default_value
+    if not 0<f<1 or any(x.is_linked or x.default_value!=0 for x in (a.inputs['Roughness'],b.inputs['Anisotropy'])):
+        return False
+    rgb,scalar=uv_graph(size,box,paint)
+    try:
+        base=rgb(a.inputs['Color'])
+        socket=b.inputs['Color']
+        tint=rgb(socket) if socket.is_linked else np.asarray(socket.default_value[:3])
+        if np.max(np.ptp(tint,axis=-1))>1e-5:
+            return False
+        rough=scalar(b.inputs['Roughness'])
+    except ValueError:
+        return False
+    atlas=np.zeros((2*size,2*size,3),dtype='<f4')
+    atlas[size:,:size]=base
+    atlas[:size,:size,0]=rough
+    atlas[:size,:size,1]=f
+    atlas[:size,size:,0]=1
+    atlas[:size,size:,2]=(.675 if b.distribution=='MULTI_GGX' else .025)+.30*tint[...,0].clip(0,1)
+    with path.open('wb') as fp:
+        fp.write(f'PF\n{2*size} {2*size}\n-1.0\n'.encode())
+        atlas.clip(0,1).tofile(fp)
+    return True
+
+
+def glossy_image_map(surface,path,size,box,geometry,beckmann=False,paint=None):
+    """Bake UV-driven isotropic Glossy into the Studio metal atlas."""
+    if surface.mute or not surface.inputs['Color'].is_linked:
+        return False
+    aniso=surface.inputs.get('Anisotropy')
+    if aniso and (aniso.is_linked or aniso.default_value!=0):
+        return False
+    rgb,scalar=uv_graph(size,box,paint)
     try:
         color=rgb(surface.inputs['Color'])
         rough=scalar(surface.inputs['Roughness'])

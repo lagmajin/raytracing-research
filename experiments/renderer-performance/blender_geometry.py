@@ -37,6 +37,7 @@ parser.add_argument('--studio-glass',action='store_true',help='approximate camer
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
 parser.add_argument('--studio-beckmann',action='store_true',help='sample supported textured Beckmann closures and share UV-scale bump atlases')
 parser.add_argument('--studio-glossy-bump',action='store_true',help='bake mesh-specific bump maps on textured glossy closures')
+parser.add_argument('--studio-layered-color',action='store_true',help='flatten painted UV graphs for glossy and diffuse/glossy surfaces')
 parser.add_argument('--studio-tangent-bump',action='store_true',help='bake glossy height gradients in Blender corner frames')
 parser.add_argument('--studio-displacement-bump',action='store_true',help='bake linear UV image displacement as detail normals on weighted diffuse materials')
 parser.add_argument('--studio-portal-mask',action='store_true',help='use rectified sky importance weights with --studio-window-guide')
@@ -425,6 +426,23 @@ with ExitStack() as stack:
                     any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes)):
                 if args.studio and mesh.uv_layers.active:
                     from blender_studio import weighted_diffuse, image_displacement, bake_detail
+                    if args.studio_layered_color and any(
+                            (n.type=='MIX' and n.blend_type=='OVERLAY') or
+                            (n.type=='BSDF_GLOSSY' and n.inputs['Color'].is_linked and
+                             n.inputs['Color'].links[0].from_node.type=='VALTORGB')
+                            for n in m.node_tree.nodes):
+                        from blender_studio import layered_color
+                        tag='mapStudio'+str(len(converted))
+                        path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
+                        if layered_color(m,path,mesh,len(slots),verts,matrix.to_3x3(),args.studio_beckmann,
+                                         2048 if m.name in args.studio_detail else 512,
+                                         args.studio_texture_filter=='box'):
+                            converted[('layer',tag)]=tag
+                            print('layered',m.name,tag)
+                            print('material',tag,'diffuse 1 1 1',file=out)
+                            print('albedo-map',tag,path.name,file=out)
+                            slots.append(tag)
+                            continue
                     weighted=weighted_diffuse(m,mesh)
                     if weighted:
                         image,weight,overlay=weighted
