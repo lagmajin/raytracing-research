@@ -455,7 +455,28 @@ def glossy_uv_scale(mesh,slot,verts):
     return 2.**(round(2*np.log2(world/uv_area))/4)
 
 
-def uv_graph(size,box,paint):
+def filtered_uv(node,size,box):
+    """Sample nonintegral repeat textures at texel centers in linear RGB."""
+    w,h=node.image.size
+    if not box or not w or not h or (w%size==0 and h%size==0) or node.interpolation!='Linear':
+        return image_pixels(node,size,box)
+    data=np.empty(w*h*4,dtype='f')
+    node.image.pixels.foreach_get(data)
+    image=data.reshape(h,w,4)
+    def axis(n):
+        x=(np.arange(size)+.5)*n/size-.5
+        i=np.floor(x).astype(int)
+        return i%n,(i+1)%n,(x-i).astype('f')
+    a,b,u=axis(w)
+    c,d,v=axis(h)
+    def row(y):
+        def tap(x):
+            return linear_rgb(node.image,image[y[:,None],x,:3].clip(0,1))
+        return tap(a)*(1-u[:,None])+tap(b)*u[:,None]
+    return row(c)*(1-v[:,None,None])+row(d)*v[:,None,None]
+
+
+def uv_graph(size,box,paint,detail=False):
     cache={}
     def rgb(sock):
         node=source(sock)
@@ -466,7 +487,7 @@ def uv_graph(size,box,paint):
         if node in cache:
             return cache[node]
         if node.type=='TEX_IMAGE' and active_uv(node) and node.projection=='FLAT' and node.extension=='REPEAT':
-            value=image_pixels(node,size,box)
+            value=(filtered_uv if detail else image_pixels)(node,size,box)
         elif paint and node.type=='ATTRIBUTE' and node.attribute_type=='GEOMETRY' and sock.links[0].from_socket.name=='Color':
             mesh,slot,verts,transform=paint
             if node.attribute_name not in mesh.color_attributes:
@@ -509,7 +530,7 @@ def uv_graph(size,box,paint):
     return rgb,scalar
 
 
-def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=True):
+def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=True,enhanced=False):
     """Flatten static UV graphs only. Leave unsupported closures to the old importer."""
     from mathutils import Matrix
     out=next((n for n in material.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
@@ -519,7 +540,7 @@ def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=Tru
         return False
     paint=(mesh,slot,verts,Matrix.Identity(3))
     if root.type=='BSDF_GLOSSY':
-        return glossy_image_map(root,path,size,box,(*paint,linear),beckmann,paint)
+        return glossy_image_map(root,path,size,box,(*paint,linear),beckmann,paint,enhanced)
     if root.type!='MIX_SHADER' or root.inputs[0].is_linked:
         return False
     a,b=map(source,root.inputs[1:3])
@@ -528,7 +549,7 @@ def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=Tru
     f=root.inputs[0].default_value
     if not 0<f<1 or any(x.is_linked or x.default_value!=0 for x in (a.inputs['Roughness'],b.inputs['Anisotropy'])):
         return False
-    rgb,scalar=uv_graph(size,box,paint)
+    rgb,scalar=uv_graph(size,box,paint,enhanced)
     try:
         base=rgb(a.inputs['Color'])
         socket=b.inputs['Color']
@@ -536,6 +557,27 @@ def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=Tru
         if np.max(np.ptp(tint,axis=-1))>1e-5:
             return False
         rough=scalar(b.inputs['Roughness'])
+        detail=None
+        bump=source(a.inputs['Normal'])
+        if enhanced and bump and bump==source(b.inputs['Normal']) and bump.type=='BUMP' and not bump.mute:
+            if not any(bump.inputs[k].is_linked for k in ('Strength','Distance','Normal')):
+                height=rgb(bump.inputs['Height'])
+                detail=(bump.inputs['Strength'].default_value,
+                        bump.inputs['Distance'].default_value*(-1 if bump.invert else 1))
+        elif enhanced and not bump and not b.inputs['Normal'].is_linked:
+            tex=source(a.inputs['Color'])
+            if tex and tex.type=='MIX':
+                tex=source(tex.inputs[6])
+            if tex and tex.type=='TEX_IMAGE':
+                detail=image_displacement(material,tex.image)
+                if detail:
+                    height=filtered_uv(tex,size,box)
+                    # Binomial height footprint before differentiating. A raw
+                    # one-texel derivative aliases when a pixel spans many texels.
+                    if box:
+                        for axis in (0,1):
+                            for step in (1,2):
+                                height=(2*height+np.roll(height,step,axis)+np.roll(height,-step,axis))*.25
     except ValueError:
         return False
     atlas=np.zeros((2*size,2*size,3),dtype='<f4')
@@ -544,20 +586,27 @@ def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=Tru
     atlas[:size,:size,1]=f
     atlas[:size,size:,0]=1
     atlas[:size,size:,2]=(.675 if b.distribution=='MULTI_GGX' else .025)+.30*tint[...,0].clip(0,1)
+    if detail and b.distribution=='BECKMANN':
+        # Non-emitting closure pair. Reserve an out-of-disk marker and
+        # store the shared tangent normal plus reflectance in the spare tile.
+        slopes=bake_detail(base,height,*paint,None,detail)
+        atlas[:size,size:]=[1,0,.45]
+        atlas[size:,size:,:2]=slopes[:size,size:,1:]
+        atlas[size:,size:,2]=tint[...,0].clip(0,1)
     with path.open('wb') as fp:
         fp.write(f'PF\n{2*size} {2*size}\n-1.0\n'.encode())
         atlas.clip(0,1).tofile(fp)
     return True
 
 
-def glossy_image_map(surface,path,size,box,geometry,beckmann=False,paint=None):
+def glossy_image_map(surface,path,size,box,geometry,beckmann=False,paint=None,enhanced=False):
     """Bake UV-driven isotropic Glossy into the Studio metal atlas."""
     if surface.mute or not surface.inputs['Color'].is_linked:
         return False
     aniso=surface.inputs.get('Anisotropy')
     if aniso and (aniso.is_linked or aniso.default_value!=0):
         return False
-    rgb,scalar=uv_graph(size,box,paint)
+    rgb,scalar=uv_graph(size,box,paint,enhanced)
     try:
         color=rgb(surface.inputs['Color'])
         rough=scalar(surface.inputs['Roughness'])
@@ -590,6 +639,14 @@ def glossy_image_map(surface,path,size,box,geometry,beckmann=False,paint=None):
     atlas[:size,:size,1]=1
     if beckmann and surface.distribution=='BECKMANN':
         atlas[:size,size:,0]=.75
+        if enhanced and paint and bump and geometry:
+            # Small slopes disappear in UNORM8. Store signed offsets about
+            # code 128 with a single scale for the entire filtered tile.
+            tile=atlas[:size,size:]
+            xy=tile[:,:,1:]*2-1
+            if np.max(np.abs(xy))<=1/64:
+                tile[:,:,0]=.625
+                tile[:,:,1:]=(128+8128*xy)/255
     with path.open('wb') as fp:
         fp.write(f'PF\n{2*size} {2*size}\n-1.0\n'.encode())
         atlas.clip(0,1).astype('<f4').tofile(fp)

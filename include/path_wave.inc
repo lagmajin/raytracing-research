@@ -3403,15 +3403,20 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     // The lobe probability already accounts for the Mix factor.
                     // A plain Glossy closure has constant color, not metal F0.
                     if(finish==3u) {
-                        bool multiGloss=transmission.x<=-3.0;
-                        float rho=(multiGloss ? -3.0 : -1.0)-transmission.x;
+                        if(transmission.x<=-5.0) {
+                            finish=6u;
+                            tint=V(1,1,1)*(-5.0-transmission.x);
+                        } else {
+                            bool multiGloss=transmission.x<=-3.0;
+                            float rho=(multiGloss ? -3.0 : -1.0)-transmission.x;
 #ifdef WF_CORRELATED_OPAQUE
-                        // Constant-albedo multiscatter approximation. Keep
-                        // ordinary GGX and Beckmann closures single-scatter.
-                        if(multiGloss)
-                            rho/=1.0-rho*wfSmithLoss(rough,sfClamp(dot(n,-d.xyz)));
+                            // Constant-albedo multiscatter approximation. Keep
+                            // ordinary GGX and Beckmann closures single-scatter.
+                            if(multiGloss)
+                                rho/=1.0-rho*wfSmithLoss(rough,sfClamp(dot(n,-d.xyz)));
 #endif
-                        tint=V(1,1,1)*rho;
+                            tint=V(1,1,1)*rho;
+                        }
                         metal=-1.0;
                     }
                     transmission.x=0.0;

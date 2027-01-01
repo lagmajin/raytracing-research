@@ -364,6 +364,8 @@ def main():
                    help='Enable timing-based DXR Studio submission batches on supported local paths')
     p.add_argument('--gpu-quiet',action='store_true',
                    help='Wait up to about 3 s for two GPU load readings below 45%% before launch (single NVIDIA GPU)')
+    p.add_argument('--studio-layered-detail',action='store_true',
+                   help='Experimental UV filtering and painted Beckmann detail (implies layered color)')
     p.add_argument('--studio-layered-color',action='store_true',
                    help='Bake supported painted Blender UV graphs into Studio material maps')
     p.add_argument('--studio-window-guide',action='store_true',
@@ -402,6 +404,8 @@ def main():
     if a.build: a.build=a.build.resolve()
     suffix=a.output.suffix.lower()
     blend=a.scene if a.scene.suffix.lower()=='.blend' else None
+    if a.studio_layered_detail and not blend:
+        p.error('--studio-layered-detail requires Blender input')
     if a.studio_layered_color and not blend:
         p.error('--studio-layered-color requires Blender input')
     if a.studio_window_guide and (not blend or not a.studio_emissive_surfaces):
@@ -453,7 +457,8 @@ def main():
             a.scene=Path(folder)/'scene.rt'
             export_studio(blend,a.scene,a.size,analytic_lights=a.studio_analytic_lights,
                           emissive_surfaces=a.studio_emissive_surfaces, sample_clamp=a.studio_sample_clamp,
-                          window_guide=a.studio_window_guide,layered_color=a.studio_layered_color)
+                          window_guide=a.studio_window_guide,layered_color=a.studio_layered_color,
+                          layered_detail=a.studio_layered_detail)
         a.scene=prepare(a,Path(folder))
         film=Path(folder)/'frame.pfm'
         if a.cuda_oidn:

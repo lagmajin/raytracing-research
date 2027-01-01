@@ -1254,3 +1254,52 @@ failed Vulkan allocation. Restricting conversion to Overlay or glossy
 ramp candidates avoids that failure here. An additional tangent-bump
 variant used 136 bindings and took 6191 / 4895 ms DXR / Vulkan.
 No new relevant issue or sub1 update at review (63cb3cd5).
+
+## Painted surface detail experiment
+
+Use --studio-layered-detail (implies layered color in Studio) with the
+preceding Classroom configuration. Rebuild both wave shaders before using
+the new maps. Non-emissive diffuse/Beckmann pairs mark the auxiliary
+quadrant (1,0,.45) and repurpose the emission tile for shared normal XY
+and neutral reflection. Older readers could treat this as emission.
+Narrow pure Beckmann bump maps with both components bounded by 1/64
+encode XY around byte 128 with scale 8128 and tag .625. This reduces
+rounding error without adding a texture fetch or changing tile size.
+The bake samples non-integral linear-filter reductions at texel centers
+in linear RGB. Linear displacement gets a fixed separable binomial
+prefilter before UV differentiation, not ray differentials. Unsupported
+graphs retain the previous fallback. No scene-specific overrides.
+Related reading: [surface gradients](https://jcgt.org/published/0009/03/04/)
+and [Cycles bump](https://github.com/blender/blender/blob/main/intern/cycles/kernel/svm/bump.h).
+Independent changes to the Studio bake and shaders, no external code used.
+
+RTX 4070 Ti, same previous 512 spp protocol and regions. Baseline
+re-rendered with the first detail-capable shaders and previous maps.
+Three resident draws, ms median, excluding startup, OIDN and output.
+The final Vulkan run also enables the existing --daylight-pso, so
+the timing change cannot be attributed to material work alone.
+
+| GPU | Previous | Bump | + narrow XY | + filtering (Vulkan also daylight) |
+|---|---:|---:|---:|---:|
+| DXR | 5736.73 | 5696.62 | 5715.83 | 5718.35 |
+| Vulkan | 4898.53 | 4898.78 | 4933.48 | 4846.62 |
+
+Previous to final, DXR / Vulkan separately. Standard OIDN MAE against
+Cycles 512, linear HDR RMSE against Cycles 1024.
+
+| Metric | DXR | Vulkan |
+|---|---:|---:|
+| HDR RMSE | .11372271 to .11372206 | .11371321 to .11371233 |
+| Display MAE | 7.44884 to 7.44954 | 7.45047 to 7.45105 |
+| Leather | 7.93 to 8.08 | 7.99 to 8.19 |
+| Clasp | 21.08 to 21.71 | 21.01 to 21.95 |
+| Door | 7.006 to 7.014 | 7.070 to 7.073 |
+
+Mean absolute vertical neighbor difference on leather (8-bit RGB
+average) moved from 1.879 to 1.295 and 1.931 to 1.350 vs Cycles
+1.057. This is a local contrast statistic, not evidence of correct
+geometry. Peak linear RGB mean on the clasp is .162 and .169 vs .965
+in the reference. Reflection is missing before denoising. The new
+encoding alone did not fix it. Keep opt-in, no reliable general speedup.
+Blender graph checks and selected DXIL/SPIR-V qualityglass variants
+tested, not all shader permutations. Issue and sub1 checks unchanged.

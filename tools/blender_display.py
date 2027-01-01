@@ -23,11 +23,13 @@ def develop(blend, film, output, ev=0):
                 Path(output).resolve(),str(ev))
 
 
-def export_studio(blend, dest, size=None, *, analytic_lights=False, emissive_surfaces=False, sample_clamp=None, window_guide=False, layered_color=False):
+def export_studio(blend, dest, size=None, *, analytic_lights=False, emissive_surfaces=False, sample_clamp=None, window_guide=False, layered_color=False, layered_detail=False):
     script=Path(__file__).resolve().parents[1]/'experiments/renderer-performance/blender_geometry.py'
     flags=['--film-size',*map(str,size)] if size else []
     if analytic_lights:
         flags.append('--studio-analytic-lights')
+    if layered_detail:
+        flags.extend(['--studio-layered-detail','--studio-beckmann'])
     if layered_color:
         flags.append('--studio-layered-color')
     if window_guide:

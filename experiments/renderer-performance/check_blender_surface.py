@@ -103,3 +103,14 @@ tree.links.new(overlay.outputs[2],sink.inputs['Color'])
 evaluate,_=uv_graph(8,False,(mesh,0,None,Matrix.Identity(3)))
 np.testing.assert_allclose(evaluate(sink.inputs['Color'])[1,1],[.175,.6,.925],atol=1e-6)
 print('Layered linear color passed')
+
+# Non-integral reductions sample the center in linear space.
+from blender_studio import filtered_uv
+test_image=nodes.new('ShaderNodeTexImage')
+test_image.image=bpy.data.images.new('center',3,3,float_buffer=True)
+pixels=np.zeros((3,3,4),dtype='f')
+pixels[:,1,:3]=1
+pixels[:,:,3]=1
+test_image.image.pixels.foreach_set(pixels.ravel())
+np.testing.assert_allclose(filtered_uv(test_image,2,True),.25,atol=1e-6)
+print('Nonintegral UV filtering passed')

@@ -258,22 +258,31 @@ vec3 wfSurface(vec4 a,vec3 ray,inout vec3 ng,out vec3 axis,out uint finish,out f
         vec3 c=studioTex(m,uv);
 #endif
         skin=props.b;
-#ifndef WF_CLEAR_SHADOW
-        if(skin>0.) c=mix(c,studioTex(m,uv+.5),skin);
-#else
         vec3 extra=studioTex(m,uv+.5);
+        bool painted=extra.r>.999 && extra.g<.001 && abs(extra.b-.45)<.006 && skin==0.0;
+        if(painted) {
+            extra.gb=glow.rg*.25;
+            transmission.x=-5.0-clamp(glow.b*.25,0.0,1.0);
+            glow*=0.0;
+        }
+#ifdef WF_CLEAR_SHADOW
         if(skin>0.) c=mix(c,extra,skin);
         else {
             // A reserved value outside the packed normal disk marks
             // Blender's constant-weight Diffuse/Glossy Mix Shader.
-            if(extra.r>.999 && extra.g<.001 && ((extra.b>.01 && extra.b<.34) || (extra.b>.66 && extra.b<.99))) {
+            if(!painted && extra.r>.999 && extra.g<.001 && ((extra.b>.01 && extra.b<.34) || (extra.b>.66 && extra.b<.99))) {
                 transmission.x=extra.b>.5 ? -3.0-clamp((extra.b-.675)/.30,0.0,1.0)
                                            : -1.0-clamp((extra.b-.025)/.30,0.0,1.0);
             } else {
+                // Narrow signed normal tile, centered exactly on byte 128.
+                if(props.g>.999 && abs(extra.r-.625)<.003 && glow.b==0.0) {
+                    extra.gb=.5+(extra.gb*255.0-128.0)*(0.5/8128.0);
+                    extra.r=.75;
+                }
                 // Reserved glossy atlas tag, separate from dielectric F0.
                 if(props.g>.999 && abs(extra.r-.75)<.003 && glow.b==0.0)
                     finish=6u;
-                else transmission.x=extra.r;
+                else if(!painted) transmission.x=extra.r;
 #ifdef WF_STUDIO_TRANSMISSION
                 if(extra.r>=.5 && glow.b>3.99) {
                     transmission.x=max(0.0,extra.r-128.0/255.0);
@@ -295,8 +304,10 @@ vec3 wfSurface(vec4 a,vec3 ray,inout vec3 ng,out vec3 axis,out uint finish,out f
                 }
             }
         }
+#else
+        if(skin>0.0) c=mix(c,extra,skin);
 #endif
-        rough=clamp(props.r*props.r,finish==6u ? .001 : .025,1.0);
+        rough=clamp(props.r*props.r,(finish==6u || painted) ? .001 : .025,1.0);
         metal=clamp(props.g,0.0,1.0);
         return c;
     }
