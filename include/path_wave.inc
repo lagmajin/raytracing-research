@@ -267,11 +267,11 @@ uint studioRawWord() {
 }
 // Preserve the full service frame number in bits 8..13.
 uint visibilityMode(uint w) {
-    return (w&1245184u)==1245184u ? ((w>>15u)&1u)|((w>>18u)&2u) : 0u;
+    return (w&1245184u)==1245184u ? ((w>>15u)&1u)|((w>>18u)&2u)|((w>>19u)&4u) : 0u;
 }
 uint studioWord() {
     uint w=studioRawWord();
-    return visibilityMode(w)!=0u ? w&~(65536u|131072u|32768u|524288u|8388608u) : w;
+    return visibilityMode(w)!=0u ? w&~(65536u|131072u|32768u|524288u|8388608u|2097152u) : w;
 }
 uint earBase(uint size,uint i) {
     return wfHistory(size,i)+(((studioWord()&2097152u)!=0u ? 3u :
@@ -507,9 +507,10 @@ void wfLayerAdd(uint size,uint i,uint light,uint bounce,V value) {
 bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
     if(sampleNo==0u && visibilityMode(studioRawWord())!=0u) {
         uint row=wfHistory(size,i)+size;
-        wfStore(row,F(0,0,0,0));
+        uint mode=visibilityMode(studioRawWord());
+        if(mode<5u || studioFrame()==0u) wfStore(row,F(0,0,0,0));
         if(studioFrame()==0u && (studioRawWord()&8388608u)!=0u)
-            wfStore(row+((studioRawWord()&32768u)!=0u?2u:1u)*size,F(0,0,0,0));
+            wfStore(row+((mode==1u || mode==3u)?2u:1u)*size,F(0,0,0,0));
     }
 #ifdef WF_LIGHT_LAYERS
     if(sampleNo==0u)
@@ -2267,7 +2268,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 return;
             }
             if(visMode!=0u && (studioRawWord()&8388608u)!=0u) {
-                if(live) wfStore(i,wfLoad(wfHistory(size,i)+((visMode&1u)!=0u?3u:2u)*size));
+                if(live) wfStore(i,wfLoad(wfHistory(size,i)+((visMode==1u || visMode==3u)?3u:2u)*size));
                 return;
             }
             if(windowStats()) {
@@ -2836,6 +2837,24 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
+                if(visMode>=5u && studio) {
+                    F flux=wfLoad(weightSlot+i);
+                    float ticket=wfLoad(5u*size+i).w;
+                    V tr=wfNativeShadow(o.xyz,direction,o.w,studioBase,wfFiberThreshold(i,sampleNo,bounce));
+                    V lit=wfLimitStudio(tr*flux.xyz,studioBase,studio,bounce,wfNorm,true);
+                    if(bounce==0u && visMode>=6u) {
+                        // A decaying per-pixel champion. Feedback is from a
+                        // completed shadow query, never the current proposal.
+                        uint addr=wfHistory(size,i)+size;
+                        F old=wfLoad(addr);
+                        float score=dot(lit,V(.2126,.7152,.0722))*wfNorm;
+                        float retained=old.y*(ticket==old.x ? .5 : .875);
+                        wfStore(addr,score>retained ? F(ticket,score,0,0) : F(old.x,retained,0,0));
+                    }
+                    if(max(tr.x,max(tr.y,tr.z))>0.0)
+                        wfAdd(size,i,ticket<0.0 ? 2.0*lit : flux.w*lit,bounce,0.0);
+                    return;
+                }
                 if(visMode!=0u && studio) {
                     // Pixel-private within a static sample batch. No quantized
                     // key ever certifies visibility. Signed limit encodes a
@@ -3609,6 +3628,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                     if(lightCount>0u) {
                         float lightDraw=wfRand(seed);
+                        float temporalWeight=1.0;
                         uint k=min(uint(lightDraw*float(lightCount)),lightCount-1u);
                         float u=wfRand(seed);
                         float v=wfRand(seed);
@@ -3841,9 +3861,28 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                             if(bounce==0u) mass=.6875*sqrt(cosine);
                                         }
                                     }
-                                    k=pick<mass ? dominant : min(lightCount-1u,uint(max(0.0,pick-mass)*float(lightCount)/(1.0-mass)));
+                                    // Temporal light feedback is mixed with the
+                                    // existing daylight proposal. Keep both PMFs
+                                    // even when their preferred lamps coincide.
+                                    float adapt=0.0;
+                                    uint learned=0u;
+                                    if(visMode>=6u && bounce==0u) {
+                                        F prior=wfLoad(wfHistory(size,i)+size);
+                                        if(prior.x>=1.0 && prior.x<=float(lightCount) && prior.y>0.0) {
+                                            learned=uint(prior.x)-1u;
+                                            adapt=.25*prior.y/(prior.y+.05);
+                                            uint coin=wfSeed(i)^sampleNo*0xeb44accbu^0x59867f49u;
+                                            pick=wfRand(coin);
+                                        }
+                                    }
+                                    float basePick=max(0.0,pick-adapt)/(1.0-adapt);
+                                    k=pick<adapt ? learned : basePick<mass ? dominant : min(lightCount-1u,uint(max(0.0,basePick-mass)*float(lightCount)/(1.0-mass)));
                                     total=float(lightCount);
                                     chosen=1.0-mass+(k==dominant ? mass*total : 0.0);
+                                    // Evaluate the original estimator through its
+                                    // nonlinear limiter before applying p_base / p_mix.
+                                    if(adapt>0.0)
+                                        temporalWeight=chosen/(chosen*(1.0-adapt)+(k==learned ? adapt*total : 0.0));
 #ifdef WF_LIGHT_LAYERS
                                     // Daylight needs >=6 lamps. Alpha 1..3 belongs to camera emission.
                                     // Record the primary proposal before visibility or throughput tests.
@@ -3969,7 +4008,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(finish==4u && dot(dir,n)<0.0) org=p-n*1e-5;
                         w*=finish==4u ? abs(dot(dir,n)) : max(dot(dir,n),0.0);
                         if(dist>3e-5 && max(w.x,max(w.y,w.z))>0.0) {
-                            if(!fusedShadow) {
+                            if(!fusedShadow && visMode<5u) {
                                 wfStore(4u*size+i,F(org,dist-2e-5));
 #ifdef WF_SHADOW_FILTER
                                 V an=abs(n);
@@ -4063,12 +4102,31 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 if(!fusedShadow) wfStore(4u*size+i,F(0,0,0,0));
                                 if(live) {
                                     energy=wfLimitStudio(energy,studioBase,studio,bounce,wfNorm,true);
+                                    if(visMode>=6u) energy*=temporalWeight;
                                     wfAdd(size,i,energy,bounce,share);
 #ifdef WF_LIGHT_LAYERS
                                     wfLayerAdd(size,i,k,bounce,energy);
 #endif
                                 }
                                 live=false;
+                            } else if(visMode>=5u && !fusedShadow) {
+                                // No payload writes or queue reservation for
+                                // rejected lanes. Correct after limiting in phase 2.
+                                float ticket=float(k+1u);
+                                bool diagnostic=(studioRawWord()&8388608u)!=0u;
+                                if((visMode&1u)!=0u && bounce>0u &&
+                                   max(energy.x,max(energy.y,energy.z))*wfNorm<.04) {
+                                    uint coin=wfSeed(i)^sampleNo*0xe643a473u^bounce*0x1b873593u^0x83d2e39bu;
+                                    live=wfRand(coin)>=.5;
+                                    ticket=-ticket;
+                                }
+                                if(diagnostic) wfAcc(wfHistory(size,i)+2u*size,V(1,0,live?0.0:1.0));
+                                if(live) {
+                                    wfStore(4u*size+i,F(org,dist-2e-5));
+                                    wfStore(5u*size+i,F(dir,ticket));
+                                    // These exclusive modes have no split AOV.
+                                    wfStore(weightSlot+i,F(energy,temporalWeight));
+                                }
                             } else if(fusedShadow) {
                                 V tr=wfNativeShadow(org,dir,dist-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
                                 if(max(tr.x,max(tr.y,tr.z))>0.0) wfAdd(size,i,wfLimitStudio(tr*energy,studioBase,studio,bounce,wfNorm,true),bounce,share);

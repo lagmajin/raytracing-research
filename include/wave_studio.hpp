@@ -552,12 +552,13 @@ struct Sequence {
         }
         if(const char* vis=std::getenv("RT_STUDIO_VISIBILITY"); vis && (flags&512u)) {
             const std::string mode(vis);
-            unsigned code=mode=="distance"?1:mode=="correct"?2:mode=="both"?3:0;
+            unsigned code=mode=="distance"?1:mode=="correct"?2:mode=="both"?3:
+                          mode=="early"?5:mode=="neeat"?6:mode=="combined"?7:0;
             if(!code || count!=1 || planes!=1 || tag!=(1048576u|262144u) ||
                (flags&~4096u)!=(2048u|512u|16u) || std::getenv("RT_STUDIO_LIGHT_LAYERS"))
-                throw std::runtime_error("Visibility study needs single-frame native Studio indirect beauty and distance/correct/both");
-            tag|=65536u|131072u|((code&1u)<<15)|((code&2u)<<18);
-            planes+=code==2?1:2;
+                throw std::runtime_error("Visibility study requires native single-frame Studio indirect beauty and a valid mode");
+            tag|=65536u|131072u|((code&1u)<<15)|((code&2u)<<18)|((code&4u)<<19);
+            planes+=(code==2 || code>=5)?1:2;
             if(std::getenv("RT_STUDIO_VIS_COUNTS")) { tag|=8388608u; ++planes; }
         } else if((tag&1245184u)==1245184u)
             throw std::runtime_error("Independent sampling conflicts with exclusive Studio history");

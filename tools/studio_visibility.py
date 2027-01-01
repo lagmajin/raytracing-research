@@ -44,7 +44,8 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('api', choices=['dxr', 'vulkan'])
     parser.add_argument('variants', nargs='+', choices=['base','distance','correct','both',
-                                                        'distance-counts','correct-counts','both-counts'])
+                                                        'distance-counts','correct-counts','both-counts',
+                                                        'early','neeat','combined','early-counts','neeat-counts','combined-counts'])
     args = parser.parse_args()
     args.output.mkdir(exist_ok=True, parents=True)
     for variant in args.variants:

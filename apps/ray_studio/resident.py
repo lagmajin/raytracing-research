@@ -88,8 +88,8 @@ class Resident:
             return
         self.close()
         self.visibility = visibility
-        if visibility[0] not in (None, '', 'distance', 'correct', 'both') or (visibility[1] and not visibility[0]):
-            raise ValueError('Choose distance, correct or both for a visibility study')
+        if visibility[0] not in (None, '', 'distance', 'correct', 'both', 'early', 'neeat', 'combined') or (visibility[1] and not visibility[0]):
+            raise ValueError('Invalid visibility study mode')
         self.tmp = tempfile.TemporaryDirectory()
         self.output = Path(self.tmp.name)/'live.pfm'
         self.studio = scene.with_suffix('.wfl').is_file()
