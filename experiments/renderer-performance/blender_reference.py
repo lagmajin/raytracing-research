@@ -11,6 +11,8 @@ parser.add_argument('output',type=Path)
 parser.add_argument('--samples',type=int,default=64)
 parser.add_argument('--linear',action='store_true',help='Undenoised scene-linear RGB EXR with full float channels')
 parser.add_argument('--depth',type=int)
+parser.add_argument('--light-tree',action=argparse.BooleanOptionalAction,default=None,
+                    help='Override Cycles light selection for an explicit A/B comparison')
 parser.add_argument('--passes',action='store_true',help='raw multilayer EXR for transport comparison')
 parser.add_argument('--light-groups',type=Path,metavar='WFL',
                     help='with --passes, label each unambiguous Studio lamp for diagnosis')
@@ -36,6 +38,8 @@ s=bpy.context.scene
 s.render.engine='CYCLES'
 s.cycles.device='GPU'
 s.cycles.samples=args.samples
+if args.light_tree is not None:
+    s.cycles.use_light_tree=args.light_tree
 s.cycles.use_adaptive_sampling=False
 s.cycles.use_denoising=True
 s.cycles.denoiser='OPTIX'
@@ -77,6 +81,7 @@ if args.light_groups:
 start=time.perf_counter()
 bpy.ops.render.render(write_still=True)
 info=dict(blender=bpy.app.version_string,devices=devices,samples=s.cycles.samples,
+          light_tree=s.cycles.use_light_tree,
           bounces=s.cycles.max_bounces,denoiser=s.cycles.denoiser if s.cycles.use_denoising else None,frame=s.frame_current,
           render_and_write_s=time.perf_counter()-start)
 args.output.with_suffix('.json').write_text(json.dumps(info,indent=2)+'\n')

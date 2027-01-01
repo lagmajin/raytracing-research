@@ -32,6 +32,98 @@ export is needed. No change to the sun's strength, exposure or color.
   image-driven bump are baked as described below. The sampled desk surfaces use
   diffuse closures, so no extra specular coat was added.
 
+### Projected rectangles and first-draw telemetry
+
+The opt-in window guide now uses the existing clipped spherical polygon
+integrator on both APIs for diffuse receivers of shadow-casting rectangles.
+It approximates projected solid angle by a piecewise uniform distribution.
+An aspect ratio of at least 4 uses two cuts on the longer axis (three polygon
+integrals instead of five), otherwise four alternating cuts. Multiply the
+actual child probabilities, including their floors, by four or sixteen.
+The explicit route 17 study keeps its original grid. The solid-angle build
+does not compose two warps. Shadowless lamps keep the area proposal.
+For the primary dominant area bonus evaluate the capped direction density
+of the existing BRDF sampler at the center, using cosine for diffuse.
+The bonus ranges from 3/32 to 11/32. All lamps retain uniform support.
+This is a center proxy, not exact product sampling or an LTC implementation.
+See [Peters 2021](https://momentsingraphics.de/Siggraph2021.html).
+No external code was imported.
+
+Run on the same Classroom export and hardware as below. Reproduce with
+the guide command above, and for diagnostic inputs use:
+
+```
+python experiments/renderer-performance/studio_lamp_energy.py scene.rt
+python experiments/renderer-performance/cycles_tree_probe.py scene.blend probe.exr
+python experiments/renderer-performance/blender_reference.py scene.blend tree.exr --samples 512 --depth 3 --passes --light-tree
+```
+
+The Studio script expects a writable scene directory and a WFL clamp
+header. Light-layer alpha lanes 4–6 accumulate eligible primary draws,
+bonus mass and dominant selections before visibility. Predicted vs observed
+for lamp 10: DXR .284479 vs .284581 and Vulkan .284478 vs .284564.
+All other lamps have probability .079502 each averaged over those draws.
+This is a PMF check, not a measurement of incident radiance.
+
+Cycles 4.3 has Light Tree **off** in this blend. Its [flat distribution](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/scene/light.cpp#L388-L410)
+gives equal mass to explicit lights conditional on that family.
+[Tree selection](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/light/tree.h)
+depends on the shading point. The standard passes did not expose its raw
+per-hit PMF. The one-sample zero-bounce probe measures the fraction of pixels
+with any positive RGB in each Combined_Probe group. It includes occlusion
+and BRDF rejection and groups repeated instances. These are not raw picks
+or mutually exclusive events. Group IDs follow printed object order.
+
+|Group|Tree off %|Tree on %|
+|---|---:|---:|
+|Sun|.610|3.519|
+|Hall|.089|.110|
+|Six ceiling instances|19.480|6.819|
+|Board|1.346|1.445|
+|Exterior fill|.0069|.0585|
+
+With source clamps, 512 spp Cycles tree off/on direct mean Y .148749 /
+.161855, indirect .053033 / .070053, beauty .225445 / .255570. Keep the
+off film as the original reference. Different distributions interact with
+sample clamps. Tree-on RGB RMSE improved .217602 to .216767 DXR and
+.217501 to .216741 Vulkan.
+
+48 spp, depth 5, RTX 4070 Ti, Windows Release, 1920x1080. Linear light
+layer Y before / after **both** sample limits, separate renders with
+identical seeds. These layers include indirect paths. Changes to subsequent
+path decisions and finite sampling mean the difference is not an exact
+per-event histogram.
+
+|Lamp|DXR|Vulkan|
+|---|---|---|
+|1|0.0663648 / 0.0465351|0.0680629 / 0.0467010|
+|2|0.0030306 / 0.0022883|0.0031057 / 0.0023341|
+|3|0.0020326 / 0.0020325|0.0020957 / 0.0020954|
+|4|0.0015194 / 0.0015193|0.0016066 / 0.0016062|
+|5|0.0028661 / 0.0028660|0.0029867 / 0.0029857|
+|6|0.0029337 / 0.0029347|0.0030118 / 0.0030122|
+|7|0.0033550 / 0.0033553|0.0034292 / 0.0034284|
+|8|0.0035982 / 0.0035981|0.0037684 / 0.0037642|
+|9|0.0067895 / 0.0053000|0.0081598 / 0.0063039|
+|10|0.0614484 / 0.0006725|0.0612666 / 0.0006724|
+
+Direct mean Y increased .118577 to .120152 DXR and .119156 to .120552
+Vulkan. The deficit remains 19.22% / 18.96%. Projecting all lamps raised
+window upper signed error P99 to .761 DXR. Sun-only BRDF preference raised
+desk RMSE to .126, so neither was retained. Window P99 .36430 to .34933,
+desk RMSE .08172 to .08365 DXR for the selected combination.
+
+Four interleaved pairs AB BA AB BA versus 8494033, with identical bounded
+load polling and no dropped runs. GPU ms only, no setup, saving or admission.
+One old DXR launch exceeded the quiet wait. No established speed gain.
+The change stays behind the optional daylight guide. Light layer telemetry
+is absent from timed beauty shaders.
+
+|API|Old ms|New ms|Tree-off RGB RMSE old / new|
+|---|---|---|---|
+|DXR|497.110 383.101 502.847 428.766|508.361 505.834 391.591 421.773|.146334 / .145036|
+|Vulkan|548.685 546.350 503.909 526.939|548.602 638.679 538.443 499.938|.146184 / .145012|
+
 ### Sky luminance split and energy accounting
 
 Re-export with --studio-window-guide. For the largest eligible opening

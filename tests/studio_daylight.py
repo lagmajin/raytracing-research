@@ -40,12 +40,33 @@ def check_window(q=.25, clipped=False, sky=.5):
 
 def check_lamps():
     for count in (6, 10, 255):
-        u = (np.arange(count*1600)+.5)/(count*1600)
+        u = (np.arange(count*3200)+.5)/(count*3200)
         for dominant in (0, count-1):
-            for mass in (0, .125, .25, .375, .0625 if count >= 7 else 0, .125 if count >= 7 else 0):
+            for mass in (0, .09375, .125, .25, .34375, .375, .0625 if count >= 7 else 0):
                 k = np.where(u < mass, dominant, np.floor((u-mass)*count/(1-mass))).astype(int)
                 prob = (1-mass)/count + mass*(k == dominant)
                 np.testing.assert_allclose(np.bincount(k, weights=1/prob)/len(u), np.ones(count))
+
+
+def check_strips():
+    # Four unequal projected masses on equal-width strips, including a
+    # nearly clipped child. Verify the actual clamped PDF, not the target.
+    rng = np.random.default_rng(40)
+    for along_u in (False, True):
+        uv = rng.random((2, 300000))
+        draw = uv[int(not along_u)]
+        density = np.ones_like(draw)
+        index = np.zeros_like(draw, dtype=int)
+        for probs in ([.27], [.01, .64]):
+            q = np.clip(np.asarray(probs)[index], .025, .975)
+            high = draw >= q
+            prob = np.where(high, 1-q, q)
+            draw = (draw-high*q)/prob
+            index = 2*index + high
+            density *= 2*prob
+        uv[int(not along_u)] = (index+draw)/4
+        np.testing.assert_allclose(np.mean(1/density), 1, atol=.01)
+        np.testing.assert_allclose(np.mean(uv/density, axis=1), .5, atol=.01)
 
 
 if __name__ == '__main__':
@@ -54,4 +75,5 @@ if __name__ == '__main__':
     for sky in (.125, .52, .875):
         check_window(.375, True, sky)
     check_lamps()
+    check_strips()
     print('Window and discrete lamp mixtures verified before clamping')

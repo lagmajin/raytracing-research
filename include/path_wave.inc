@@ -699,7 +699,6 @@ float wfRand(inout uint s) {
 #define WF_TOP_WORDS (WF_ROUTE==10 ? 42 : (WF_ROUTE==9 ? 18 : 6))
 WF_SHARED F wfTop[WF_TOP_WORDS];
 #endif
-#if !defined(WF_DX) || WF_ROUTE==17
 // Oriented great-circle edge of the clipped spherical polygon.
 float wfProjectedEdge(V a,V b,V n) {
     V axis=cross(a,b);
@@ -752,11 +751,14 @@ float wfProjectedQuad(V center,V u,V v,V n,inout float x,inout float y) {
     float mass=wfProjectedMass(p,u,v,n);
     if(!(mass>1e-5 && mass<3.142)) return 1.0;
     float density=1.0,loX=0.0,loY=0.0;
+    bool alongU=dot(u,u)>dot(v,v);
+    // A 4:1 or thinner rectangle gets two cuts along its long axis only.
+    bool strip=WF_ROUTE!=17 && max(dot(u,u),dot(v,v))>=16.0*min(dot(u,u),dot(v,v));
 #ifdef WF_DX
     [loop]
 #endif
-    for(int k=0;k<4;++k) {
-        bool horizontal=(k&1)==0;
+    for(int k=0;k<(strip ? 2 : 4);++k) {
+        bool horizontal=strip ? alongU : (k&1)==0;
         if(horizontal) u*=.5;
         else v*=.5;
         float left=wfProjectedMass(p,u,v,n);
@@ -770,17 +772,16 @@ float wfProjectedQuad(V center,V u,V v,V n,inout float x,inout float y) {
         else y=r;
         if(high) {
             p+=horizontal ? u : v;
-            float span=k<2 ? .5 : .25;
+            float span=(strip ? k==0 : k<2) ? .5 : .25;
             if(horizontal) loX+=span;
             else loY+=span;
         }
         mass=high ? max(0.0,mass-left) : left;
     }
-    x=min(.99999994,loX+.25*x);
-    y=min(.99999994,loY+.25*y);
+    x=min(.99999994,loX+(strip ? (alongU ? .25 : 1.0) : .25)*x);
+    y=min(.99999994,loY+(strip ? (alongU ? 1.0 : .25) : .25)*y);
     return density;
 }
-#endif
 #ifdef WF_SOLID_RECT
 // In coordinates divided by plane distance the area element subtends
 // dx dy / (1+x*x+y*y)^(3/2). Integrate first in y, then in x. A zero
@@ -3582,8 +3583,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     float mass=0.0;
                                     if(bounce==0u && slot>0.0 && dominant<lightCount) {
                                         V toLamp=wfLoad(studioBase+1u+4u*dominant).xyz-org;
-                                        float facing=dot(n,toLamp)/sqrt(max(dot(toLamp,toLamp),1e-12));
-                                        mass=.125+.25*clamp(facing,0.0,1.0);
+                                        V wi=toLamp/sqrt(max(dot(toLamp,toLamp),1e-12));
+                                        float facing=finish==0u ? dot(n,wi) : 3.14159265*wfMixturePdf(n,axis,-d.xyz,wi,tint,finish,rough,guide);
+                                        mass=.09375+.25*clamp(facing,0.0,1.0);
                                     }
                                     if(bounce>0u && lightCount>=7u) {
                                         float sun=wfLoad(studioBase+26u).w;
@@ -3593,6 +3595,22 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     k=pick<mass ? dominant : min(lightCount-1u,uint(max(0.0,pick-mass)*float(lightCount)/(1.0-mass)));
                                     total=float(lightCount);
                                     chosen=1.0-mass+(k==dominant ? mass*total : 0.0);
+#ifdef WF_LIGHT_LAYERS
+                                    // Daylight needs >=6 lamps. Alpha 1..3 belongs to camera emission.
+                                    // Record the primary proposal before visibility or throughput tests.
+                                    if(bounce==0u) {
+                                        uint record=wfHistory(size,i)+4u*size;
+                                        F draws=wfLoad(record);
+                                        F bonus=wfLoad(record+size);
+                                        F picks=wfLoad(record+2u*size);
+                                        draws.w+=1.0;
+                                        bonus.w+=mass;
+                                        picks.w+=k==dominant ? 1.0 : 0.0;
+                                        wfStore(record,draws);
+                                        wfStore(record+size,bonus);
+                                        wfStore(record+2u*size,picks);
+                                    }
+#endif
                                 } else for(uint l=0u;l<lightCount;++l) {
                                     uint q=studioBase+1u+4u*l;
                                     F pos=wfLoad(q);
@@ -3624,10 +3642,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 if(center.w==0.0 && WF_ROUTE!=17)
                                     omega=wfSolidRect(center.xyz-org,Uaxis,Vaxis,u,v);
 #endif
-#if !defined(WF_DX) || WF_ROUTE==17
+                                // Never compose two different inverse maps for the same draw.
+#ifdef WF_SOLID_RECT
                                 if(WF_ROUTE==17 && center.w==0.0 && finish==0u)
-                                    areaDensity=wfProjectedQuad(center.xyz-org,Uaxis,Vaxis,n,u,v);
+#else
+                                if((WF_ROUTE==17 || (daylight && !clearLamp)) && center.w==0.0 && finish==0u)
 #endif
+                                    areaDensity=wfProjectedQuad(center.xyz-org,Uaxis,Vaxis,n,u,v);
                                 dir=center.xyz+(u-.5)*Uaxis+(v-.5)*Vaxis-org;
                                 dist=max(1e-6,length(dir)); dir/=dist;
                                 float factor=center.w>0. ? 1. : max(0.,dot(cross(Uaxis,Vaxis),-dir));
