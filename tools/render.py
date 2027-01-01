@@ -303,6 +303,10 @@ def render(a,film,studio):
         prepare_fiber_plan(a,film,studio)
     feedback={}
     cmd,env=command(a,film,studio,feedback=feedback)
+    if getattr(a,'gpu_quiet',False) and a.backend in ('dxr','vulkan'):
+        from studio_auto import schedule
+        waited,busy=schedule(3.,limit=45,consecutive=2)
+        print(f'GPU admission wait_s={waited:.3f} last_busy_pct={busy}',file=sys.stderr)
     if not feedback:
         subprocess.run(cmd,env=env,check=True,cwd=ROOT)
         return
@@ -352,6 +356,8 @@ def main():
     p.add_argument('--depth',type=int,default=4)
     p.add_argument('--ev',type=float,default=0)
     p.add_argument('--blend-view',type=Path,help='Use a trusted Blender scene for OCIO PNG display, including RGB curves')
+    p.add_argument('--gpu-quiet',action='store_true',
+                   help='Wait up to about 3 s for two GPU load readings below 45%% before launch (single NVIDIA GPU)')
     p.add_argument('--studio-window-guide',action='store_true',
                    help='Guide diffuse paths to a planar sky window and stratify daylight selection')
     p.add_argument('--studio-sample-clamp',action=argparse.BooleanOptionalAction,

@@ -15,7 +15,7 @@ export is needed. No change to the sun's strength, exposure or color.
   followed by the center, half extents, and one-based dominant area lamp.
 * For a primary diffuse continuation, mix cosine and uniform window area
   proposals with probability based on the projected solid angle proxy,
-  capped at 25%. Evaluate both densities for either proposal. The nearest
+  capped at 37.5%. Evaluate both densities for either proposal. The nearest
   actual hit still determines transport, including blinds and frames.
   This simplified proposal does not implement the luminance tables in
   [Portal-Masked Environment Map Sampling](https://www.benedikt-bitterli.me/pmems.html).
@@ -31,6 +31,49 @@ export is needed. No change to the sun's strength, exposure or color.
   It uses the instance ID as a random proxy. Vertex paint overlays and
   image-driven bump are baked as described below. The sampled desk surfaces use
   diffuse closures, so no extra specular coat was added.
+
+### Local portal proposal and bounded GPU admission
+
+On the primary diffuse bounce, intersect the window proposal with a
+square of half-width twice the perpendicular distance around the receiver
+projection. Use its clipped area and support in both branches of the PDF.
+The actual directional sky remains intact. The cosine branch retains at
+least 62.5% probability. An empty rectangle falls back to cosine. Keep
+the original scene sample clamps. No source exposure or emission changes.
+A transparent portal now advances by the larger of 1e-6 and approximately
+one relative float epsilon instead of 1e-5. A rear emitter 5e-6 behind
+the portal survives the regression test. This offset is not a general
+robustness guarantee for coincident faces or large world coordinates.
+Studio analytic draws have zero projected competing density and now
+skip that BSDF PDF evaluation. Non-Studio MIS remains unchanged.
+
+Use --gpu-quiet for optional launch admission. Two readings below 45%
+or approximately three seconds of polling, fail open on unavailable
+telemetry. This is a host wait before launch, not GPU preemption. Include
+it in end-to-end measurements. The A/B harness polled nvidia-smi before
+both executables with these limits and a 200 ms interval. The CLI uses
+the existing Studio scheduler with backoff. The last old Vulkan run
+timed out at 91% utilization and is included. Wait range 285–3020 ms.
+
+Classroom export, RTX 4070 Ti, same 48 spp settings and 512 spp Cycles
+reference as below. AB BA AB BA against e883e40. No runs removed.
+
+|API|Old GPU ms|New GPU ms|linear RGB RMSE|window signed Y P99|
+|---|---|---|---|---|
+|DXR|438.957 506.549 493.426 505.052|414.582 391.982 500.074 342.579|.147276 to .146342|.37402 to .36475|
+|Vulkan|455.958 528.318 537.508 420.444|424.146 478.673 519.172 395.320|.147129 to .146190|.37416 to .36498|
+
+GPU population SD 27.63 to 56.97 ms DXR and 49.10 to 47.93 ms Vulkan.
+Four pairs do not establish a stable speedup or isolate admission cost.
+Window RMSE .34636 to .34406 and .34627 to .34396. Mean Y .193993
+and .196892 remains below .22544. Explicit bounced lamp AOV Y .024134
+to .023834 and .025729 to .025448. Remainder includes unlit emission
+and cannot isolate all GI. Increasing bounce-one solar mass to 3/32
+raised mean Y to .194832 and .197818 but worsened window signed P99
+to .39309 and .39347. Extending the previous guide to all bounces
+worsened full RGB RMSE to .147596 and .147446. Neither was retained.
+Issue 52's moving-sun reuse proposal requires a time series and is
+not evaluated by this static test.
 
 ### Receiver orientation and the cost of clamping
 
@@ -74,7 +117,7 @@ therefore change the mean. Keep the source clamps.
 ### Painted surfaces and indirect daylight
 
 Re-export the scene with the command above. For subsequent ordinary
-lamp draws, assign 1/16 at bounce one and 3/32 thereafter to the strongest sun (RGB sum) and the rest
+lamp draws, assign 1/16 at bounce one and 1/8 thereafter to the strongest sun (RGB sum) and the rest
 uniformly, or use uniform sampling without a sun hint (including six
 lamps). The seventh lamp carries the optional one-based hint. This is
 an empirical sampling choice, not an energy multiplier. Emission seen

@@ -996,10 +996,20 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
         V center=V(wfLoad(base+11u).w,wfLoad(base+14u).w,wfLoad(base+15u).w)-p;
         V halfSize=V(wfLoad(base+18u).w,wfLoad(base+19u).w,wfLoad(base+22u).w);
         V mask=V(halfSize.x==0.0 ? 1.0 : 0.0,halfSize.y==0.0 ? 1.0 : 0.0,halfSize.z==0.0 ? 1.0 : 0.0);
-        float z=dot(center,mask), r2=dot(center,center);
+        float z=dot(center,mask);
+        // Restrict the proposal, never the actual emitter or visibility.
+        V span=V(1,1,1)-mask;
+        float radius=2.0*abs(z);
+        V lateral=center*span;
+        V lo=max(lateral-halfSize,-radius*span);
+        V hi=min(lateral+halfSize,radius*span);
+        if(hi.x<lo.x || hi.y<lo.y || hi.z<lo.z) return;
+        center=mask*z+.5*(lo+hi);
+        halfSize=.5*(hi-lo);
+        float r2=dot(center,center);
         float area=4.0*dot(halfSize,halfSize.yzx);
         if(abs(z)<1e-4 || area<=0.0 || dot(n,center)<=0.0) return;
-        float q=min(.25,.5*area*abs(z)*dot(n,center)/(r2*r2));
+        float q=min(.375,.5*area*abs(z)*dot(n,center)/(r2*r2));
         if(q<.005) return;
         if(wfRand(key)<q) {
             V offset=halfSize*(mask.yzx*(2.0*a-1.0)+mask.zxy*(2.0*b-1.0));
@@ -2599,7 +2609,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     if(portal.kind!=2u || code>=0.0) break;
 #endif
                     if(backSide && !(bounce==0u && (code==-2.0 || code==-4.0))) break;
-                    float stepT=hit.w+1e-5;
+                    // Scale the offset at long range, preserving thin gaps up close.
+                    float stepT=max(hit.w+1e-6,hit.w*(1.0+1.1920929e-7));
                     live=wfIntersect(o.xyz+stepT*d.xyz,d.xyz,hit,attr,bin);
                     if(live) hit.w+=stepT;
                 }
@@ -3561,7 +3572,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     if(bounce>0u && lightCount>=7u) {
                                         float sun=wfLoad(studioBase+26u).w;
                                         dominant=uint(max(0.0,sun-1.0));
-                                        mass=sun>0.0 && dominant<lightCount ? (bounce>1u ? .09375 : .0625) : 0.0;
+                                        mass=sun>0.0 && dominant<lightCount ? (bounce>1u ? .125 : .0625) : 0.0;
                                     }
                                     k=pick<mass ? dominant : min(lightCount-1u,uint(max(0.0,pick-mass)*float(lightCount)/(1.0-mass)));
                                     total=float(lightCount);
@@ -3665,8 +3676,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #ifdef WF_GRID
                         w*=gridCorrection;
 #endif
-                        float ratio=wfMixturePdf(n,axis,-d.xyz,dir,tint,finish,rough,guide)*float(wfLights())*projected/max(dist*dist,1e-16);
-                        if(!last) w/=1.0+ratio*ratio;
+                        if(!studio && !last) {
+                            float ratio=wfMixturePdf(n,axis,-d.xyz,dir,tint,finish,rough,guide)*float(wfLights())*projected/max(dist*dist,1e-16);
+                            w/=1.0+ratio*ratio;
+                        }
                         if(finish==4u && dot(dir,n)<0.0) org=p-n*1e-5;
                         w*=finish==4u ? abs(dot(dir,n)) : max(dot(dir,n),0.0);
                         if(dist>3e-5 && max(w.x,max(w.y,w.z))>0.0) {

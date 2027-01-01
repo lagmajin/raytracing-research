@@ -76,12 +76,14 @@ def check_portal(root):
         np.ones((8, 8, 3), dtype='<f4').tofile(f)
     for name, tag, front, cap, expected in [
         ('front', 'skyStudio1', True, 0, 1),
+        ('thin_gap', 'skyStudio1', True, 0, 1),
         ('back', 'skyStudio1', False, 0, 4),
         ('hidden', 'skyHidden1', False, 0, 1),
         ('limit', 'skyStudio1', False, -6, 2),
     ]:
         scene = root/(name+'.rt')
         edges = '20 0 0 0 20 0' if front else '0 20 0 20 0 0'
+        rear_z = .999995 if name == 'thin_gap' else 0
         scene.write_text(f"""size 128 96
 camera 0 0 3 0 0 0 0 1 0 45
 env 0 0 0
@@ -89,7 +91,7 @@ material rear materialx rear.mtlx radiance
 material {tag} materialx sky.mtlx radiance
 albedo-map {tag} sky.pfm
 triangle {tag} -8 -8 1 {edges}
-triangle rear -8 -8 0 20 0 0 0 20 0
+triangle rear -8 -8 {rear_z} 20 0 0 0 20 0
 """)
         scene.with_suffix('.wfl').write_text(f"""2 0 3
 0 0 1 2 0 0 0 0 0 0 0 0 1 1 1 0
