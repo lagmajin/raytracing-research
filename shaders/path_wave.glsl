@@ -255,14 +255,24 @@ vec3 wfSurface(vec4 a,vec3 ray,inout vec3 ng,out vec3 axis,out uint finish,out f
 #else
         // Reserved Studio atlas metadata: constant roughness and Mix factor.
         vec3 props;
-        if(m.diffuse.r==0.125 || m.diffuse.r==0.25)
+        if(m.diffuse.r<1.0)
             props=vec3(m.diffuse.gb,0.0);
         else props=studioTex(m,uv+vec2(0,.5));
-        if(m.diffuse.r!=0.25) glow=4.*studioTex(m,uv+vec2(.5,0));
+        if(m.diffuse.r==1.0 || m.diffuse.r==0.125) glow=4.*studioTex(m,uv+vec2(.5,0));
         vec3 c=studioTex(m,uv);
 #endif
-        skin=props.b;
         vec3 extra=studioTex(m,uv+.5);
+        // Packed R carries roughness or tint. GB retain tangent slopes.
+        if(m.diffuse.r==0.5) {
+            props=vec3(extra.r,1.0,0.0);
+            extra.r=.75;
+        }
+        if(m.diffuse.r==.375 || m.diffuse.r==.625) {
+            glow=4.0*extra.gbr;
+            extra=vec3(1.0,0.0,.45);
+            transmission.z=m.diffuse.r==.625 ? 1.0 : 0.0;
+        }
+        skin=props.b;
         bool painted=extra.r>.999 && extra.g<.001 && (abs(extra.b-.45)<.006 || abs(extra.b-.55)<.006) && skin==0.0;
         if(painted) {
             extra.gb=glow.rg*.25;

@@ -1443,3 +1443,65 @@ Keep both modes opt-in. --studio-ggx-mix-bump also tests corner tangents
 (face derivatives on unsupported polygons) and the .55 GGX normal tag.
 It lost on the pole. No CPU/Mitsuba comparison in this GPU pass.
 Issue heads #52, sub1 #22, sub1 63cb3cd unchanged since last check.
+
+## Studio attribute packing, rare gloss and near-field panel proposals
+
+Classroom, RTX 4070 Ti, 1920x1080, 512 spp (32 x 16), seed 42 depth 5.
+Same 79 export settings, resident stage timers, 3 GPU draws per median.
+DXR guided, Vulkan oriented64 daylight PSO. Saved Cycles 1024 linear
+and 512 Standard/OIDN display references. No new Cycles, CPU or Mitsuba run.
+No import, OIDN or file output in GPU times. Runs were sequential, so
+small timing differences cannot establish individual wins.
+
+| Blender export options in addition to constant tiles | DXR ms | Vulkan ms |
+|---|---:|---:|
+| baseline remeasured |5921.39|4733.82|
+| --studio-pack-attributes |5340.55|4263.25|
+| also --studio-stratify-gloss |5245.74|4288.99|
+| also --studio-local-panel with --studio-window-guide |5236.23|4180.87|
+
+The first pair used the same shader. The last row includes a shader rebuild
+for proximity sampling. Its ranges were 5234–5263 and 4174–4206 ms.
+An early pilot that repacked a shared texture after deduplication left one
+alias stale. Excluded it and repeated packing before deduplication. The
+stratification-only input matches this corrected export for all referenced
+maps except for the intentional descriptor flag. Existing wave-share tests
+still read all tiles. Use matching Studio shaders for these opt-in exports.
+
+Of 64 Studio descriptors, 18 more have constant properties and empty auxiliary
+data, 19 store variable roughness beside normal XY, 12 move tint and slopes
+into one RGB sample. With 15 existing constant cases this gives 64 two-read
+paths instead of 37 four-read, 12 three-read and 15 two-read paths. These
+are source reads, not hardware counters. No VRAM reduction claimed.
+Shading includes light selection. Export adds an atlas scan and repacking.
+
+For rare packed Beckmann mixes use a shifted odd permutation of 256 strata
+per pixel and bounce. At fixed probability 3/255 a CPU float32 check on
+65536 pixel IDs and 512 draws gave count variance .02336 vs 5.899 for
+independent-style hashes. This does not measure image variance. Single-seed
+leather MAE 7.838 -> 7.836 / 7.891 -> 7.836, vertical contrast raw
+4.116 -> 4.074 / 4.133 -> 4.051 vs 3.281. OIDN contrast worsened
+1.290 -> 1.384 / 1.259 -> 1.316 vs 1.057. Keep stratification experimental.
+
+The fractional dominant slot encodes the strongest shadow-casting area
+candidate (1-based index / 256). Near a front-facing rectangle, bias the
+proposal toward it by squared distance to the closest point, retaining
+at least 1/8 uniform probability. Reuse the existing PMF correction and
+solid-angle sampling. Clamping makes the expected value proposal dependent.
+No light power change. The selected panel may be occluded or a poor choice.
+Only primary diffuse daylight paths with window metadata use this hint.
+
+Diagnostic band x=830..1209, y=396-round(.026*(x-830)) plus 0..7.
+DXR 64 spp linear channel mean .26246, panel disabled .10939, no direct
+clamp .63816, shadows disabled on that panel .29107. Disabling the clamp
+raised the board 28 rows lower to .18067 vs Cycles .15490. At 512 spp
+the combined mode moves the band from .2622/.2623 to .6320/.6323 vs
+Cycles .6384, board .1524. The housing 16 rows above stays too bright
+(.436 vs .350). Full-image linear RGB RMSE .113369/.113358 -> .110237/.110226,
+display MAE 7.267/7.269 -> 7.036/7.040. No default changes.
+
+References: [PBRT stratification](https://pbr-book.org/3ed-2018/Monte_Carlo_Integration/Careful_Sample_Placement),
+[Ureña et al.](https://blogs.autodesk.com/media-and-entertainment/wp-content/uploads/sites/162/egsr2013_spherical_rectangle.pdf),
+[Cycles shader selection](https://github.com/blender/blender/blob/main/intern/cycles/kernel/integrator/surface_shader.h).
+Independent implementation. Issue heads #52 and sub1 #22 and sub1 tip
+63cb3cd unchanged, no new source adopted.

@@ -173,6 +173,17 @@ def check_flat_lamp_metadata():
                 assert (lane[7],lane[11]) == expected
 
 
+        # Distinguish a high-power shadowless panel from a local caster.
+        rows = [[0]*16 for _ in range(6)]
+        for i in (0,1):
+            rows[i][3]=4*i
+            rows[i][4]=rows[i][9]=1
+            rows[i][12]=1+i
+        path.write_text('6 0 0\n'+'\n'.join(' '.join(map(str,r)) for r in rows))
+        assert pack_window(path,[window],local_panel=True)
+        assert np.float32(path.read_text().splitlines()[6].split()[11])==2+1/256
+
+
 def check_absorption():
     from blender_studio import weighted_diffuse, image_displacement
     m = bpy.data.materials.new('absorption-test')

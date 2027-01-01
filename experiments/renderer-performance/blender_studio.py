@@ -871,7 +871,7 @@ def portal_weights(rgb, thin, side):
     return -(2**20+sum(max(1,round(float(x)*31))<<(5*i) for i,x in enumerate(cells/max(cells))))
 
 
-def pack_window(path, windows, diffuse_limit=None, *, flat_lamps=False, masked=False):
+def pack_window(path, windows, diffuse_limit=None, *, flat_lamps=False, masked=False, local_panel=False):
     """Pack the largest thin sky opening into unused W lanes of lights 3–6."""
     lines=path.read_text().splitlines()
     if len(lines)<7 or not windows:
@@ -890,8 +890,8 @@ def pack_window(path, windows, diffuse_limit=None, *, flat_lamps=False, masked=F
         return False
     # Reserve a fraction of the proposals for the strongest area emitter.
     # Power is proportional to luminance times area. Never change the flux.
-    dominant=0
-    peak=0.0
+    dominant=near=0
+    peak=near_power=0.0
     for index,row in enumerate(lines[1:],1):
         lamp=list(map(float,row.split()))
         if lamp[3] not in (0,4):
@@ -900,7 +900,11 @@ def pack_window(path, windows, diffuse_limit=None, *, flat_lamps=False, masked=F
         power=area*sum(x*y for x,y in zip(lamp[12:15],(.2126,.7152,.0722)))
         if power>peak:
             peak,dominant=power,index
-    metadata=[-1831,*best[1],*best[2],dominant]
+        if local_panel and lamp[3]==0 and index<=255 and power>near_power:
+            near_power,near=power,index
+    # Preserve the integer dominant index. The fraction is an exact binary
+    # encoding of an optional shadow-casting area light, not a radiance gain.
+    metadata=[-1831,*best[1],*best[2],dominant+near/256]
     if len(lines)>=8:
         suns=[(sum(float(v) for v in row.split()[12:15]),index)
               for index,row in enumerate(lines[1:],1) if float(row.split()[3]) in (2,6)]
@@ -1135,3 +1139,58 @@ def constant_tiles(path,float_mix=False):
     if tag==.125 and not float_mix:
         values=np.rint(values*255)/255
     return ' '.join(format(x,'.9g') for x in (tag,*values))
+
+def pack_studio_tiles(scene, stratify=False):
+    """Classify generated, unshared Studio atlases before deduplication."""
+    lines=scene.read_text().splitlines()
+    counts={}
+    for i,line in enumerate(lines):
+        fields=line.split()
+        if len(fields)!=6 or fields[0]!='material' or fields[2]!='diffuse' or not fields[1].startswith('mapStudio') or not fields[1][9:].isdigit():
+            continue
+        link=lines[i+1].split() if i+1<len(lines) else []
+        if len(link)!=3 or link[:2]!=['albedo-map',fields[1]]:
+            continue
+        path=scene.parent/link[2]
+        with path.open('rb') as f:
+            if f.readline().strip()!=b'PF':
+                continue
+            w,h=map(int,f.readline().split())
+            if w!=h or w%2 or f.readline().strip()!=b'-1.0':
+                continue
+            start=f.tell()
+            atlas=np.fromfile(f,'<f4').reshape(h,w,3)
+        n=w//2
+        props,extra,aux=atlas[:n,:n],atlas[:n,n:],atlas[n:,n:]
+        if np.any(props[:,:,2]) or not np.isfinite(atlas).all():
+            continue
+        rewrite=False
+        if fields[3]=='0.125' and np.all(extra==np.array([1,0,.45],dtype='f')):
+            # Auxiliary XY normal and tint become a single tint/XY tile.
+            extra[:]=aux[:,:,[2,0,1]]
+            tag='.625' if stratify else '.375'
+            rewrite=True
+        elif not np.any(aux):
+            if np.all(props==props[0,0]):
+                if fields[3]!='1':
+                    continue
+                fields[4:]=[format(x,'.9g') for x in np.rint(props[0,0,:2]*255)/255]
+                tag='.25'
+            elif np.all(props[:,:,1]==1) and np.all(extra[:,:,0]==.75):
+                extra[:,:,0]=props[:,:,0]
+                tag='.5'
+                rewrite=True
+            else:
+                continue
+        else:
+            continue
+        if rewrite:
+            with path.open('r+b') as f:
+                f.seek(start)
+                atlas.tofile(f)
+        fields[3]=tag
+        lines[i]=' '.join(fields)
+        counts[tag]=counts.get(tag,0)+1
+    if counts:
+        scene.write_text('\n'.join(lines)+'\n')
+    return counts

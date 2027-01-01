@@ -38,6 +38,9 @@ parser.add_argument('--studio',action='store_true',help='Wavefront light, lens a
 parser.add_argument('--studio-beckmann',action='store_true',help='sample supported textured Beckmann closures and share UV-scale bump atlases')
 parser.add_argument('--studio-glossy-bump',action='store_true',help='bake mesh-specific bump maps on textured glossy closures')
 parser.add_argument('--studio-ggx-mix-bump',action='store_true',help='Bake shared Bump on GGX mixes and retain float mix weights')
+parser.add_argument('--studio-local-panel',action='store_true',help='Guide direct samples toward nearby rectangular lights')
+parser.add_argument('--studio-pack-attributes',action='store_true',help='Pack Studio material attributes before atlas deduplication')
+parser.add_argument('--studio-stratify-gloss',action='store_true',help='Stratify low probability packed Beckmann mixes')
 parser.add_argument('--studio-constant-tiles',action='store_true',help='Store uniform layered material parameters in the Studio descriptor')
 parser.add_argument('--studio-share-maps',action='store_true',help='reuse identical generated texture paths')
 parser.add_argument('--studio-filter-displaced-color',action='store_true',help='prefilter displaced layered albedo with its height')
@@ -732,11 +735,15 @@ if emission_guides: emission_guides.pack(args.output.with_suffix('.wfl'))
 if args.studio_window_guide:
     from blender_studio import pack_window
     print('window guide active',pack_window(args.output.with_suffix('.wfl'),windows,s.cycles.diffuse_bounces,
-        flat_lamps=not s.cycles.use_light_tree,masked=args.studio_portal_mask))
+        flat_lamps=not s.cycles.use_light_tree,masked=args.studio_portal_mask,local_panel=args.studio_local_panel))
 
 if args.studio and args.studio_film_filter and args.studio_analytic_lights and s.cycles.pixel_filter_type=='GAUSSIAN':
     from blender_studio import pack_gaussian_filter
     print('Gaussian filter active',pack_gaussian_filter(args.output.with_suffix('.wfl'),s.cycles.filter_width))
+
+if args.studio and args.studio_pack_attributes:
+    from blender_studio import pack_studio_tiles
+    print('Packed attributes',pack_studio_tiles(args.output,args.studio_stratify_gloss))
 
 if args.studio and args.studio_share_maps:
     from blender_studio import share_identical_maps

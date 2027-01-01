@@ -163,3 +163,25 @@ with TemporaryDirectory() as tmp:
     atlas[:2,:2]=[.5,.5,1]
     assert np.all(descriptor()==1)
     print('Constant tile extraction and fallback passed')
+
+    from blender_studio import pack_studio_tiles
+    def packed(tag):
+        path=Path(tmp)/'map.pfm'
+        path.write_bytes(b'PF\n4 4\n-1.0\n'+atlas.tobytes())
+        scene.write_text(f'material mapStudio1 diffuse {tag} 1 1\nalbedo-map mapStudio1 map.pfm\n')
+        counts=pack_studio_tiles(scene,True)
+        return counts,np.fromfile(path,'<f4',offset=12).reshape(4,4,3)
+    atlas.fill(0)
+    atlas[:2,2:]=[1,0,.45]
+    atlas[2:,2:]=[.2,.6,.9]
+    counts,output=packed('0.125')
+    assert counts=={'.625':1} and np.allclose(output[:2,2:],[.9,.2,.6])
+    atlas[2:,2:]=0
+    atlas[:2,2:]=[.75,.3,.4]
+    atlas[:2,:2]=[.15,1,0]
+    atlas[0,1,0]=.6
+    counts,output=packed('1')
+    assert counts=={'.5':1} and np.array_equal(output[:2,2:,0],atlas[:2,:2,0])
+    atlas[2,2,0]=.1
+    assert packed('1')[0]=={}
+    print('Packed roughness, tint and nonzero auxiliary fallback passed')

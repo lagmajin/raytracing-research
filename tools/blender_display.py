@@ -24,11 +24,18 @@ def develop(blend, film, output, ev=0):
 
 
 def export_studio(blend, dest, size=None, *, analytic_lights=False, emissive_surfaces=False, sample_clamp=None, window_guide=False, layered_color=False, layered_detail=False,
-                  film_filter=False, share_maps=False, filter_displaced_color=False, constant_tiles=False, ggx_mix_bump=False):
+                  film_filter=False, share_maps=False, filter_displaced_color=False, constant_tiles=False, ggx_mix_bump=False,
+                  pack_attributes=False, stratify_gloss=False, local_panel=False):
     script=Path(__file__).resolve().parents[1]/'experiments/renderer-performance/blender_geometry.py'
     flags=['--film-size',*map(str,size)] if size else []
     if film_filter:
         flags.append('--studio-film-filter')
+    if local_panel:
+        flags.append('--studio-local-panel')
+    if pack_attributes:
+        flags.append('--studio-pack-attributes')
+    if stratify_gloss:
+        flags.append('--studio-stratify-gloss')
     if ggx_mix_bump:
         flags.append('--studio-ggx-mix-bump')
     if constant_tiles:

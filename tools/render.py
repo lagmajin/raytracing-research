@@ -366,6 +366,9 @@ def main():
                    help='Wait up to about 3 s for two GPU load readings below 45%% before launch (single NVIDIA GPU)')
     p.add_argument('--studio-film-filter',action='store_true',help='Use Cycles Gaussian filtering with compatible Studio lights')
     p.add_argument('--studio-ggx-mix-bump',action='store_true',help='Experimental GGX mix bump with floating-point weights')
+    p.add_argument('--studio-local-panel',action='store_true',help='Use proximity-weighted area light proposals with the Studio window guide')
+    p.add_argument('--studio-pack-attributes',action='store_true',help='Preclassify Studio maps and pack roughness or tint alongside normals')
+    p.add_argument('--studio-stratify-gloss',action='store_true',help='Stratify sparse packed Beckmann draws')
     p.add_argument('--studio-constant-tiles',action='store_true',help='Hoist constant Studio atlas tiles')
     p.add_argument('--studio-share-maps',action='store_true',help='Share identical Blender PFM maps')
     p.add_argument('--studio-filter-displaced-color',action='store_true',help='Filter layered displacement and albedo together')
@@ -411,6 +414,12 @@ def main():
     blend=a.scene if a.scene.suffix.lower()=='.blend' else None
     if a.studio_film_filter and not (blend and a.studio_analytic_lights):
         p.error('--studio-film-filter requires Blender input and --studio-analytic-lights')
+    if a.studio_local_panel and not a.studio_window_guide:
+        p.error('--studio-local-panel requires --studio-window-guide')
+    if a.studio_stratify_gloss and not a.studio_pack_attributes:
+        p.error('--studio-stratify-gloss requires --studio-pack-attributes')
+    if a.studio_pack_attributes and not a.studio_constant_tiles:
+        p.error('--studio-pack-attributes requires --studio-constant-tiles')
     if a.studio_ggx_mix_bump and not a.studio_constant_tiles:
         p.error('--studio-ggx-mix-bump requires --studio-constant-tiles')
     if a.studio_constant_tiles and not (blend and a.studio_layered_color and a.studio_layered_detail):
@@ -474,6 +483,7 @@ def main():
                           emissive_surfaces=a.studio_emissive_surfaces, sample_clamp=a.studio_sample_clamp,
                           window_guide=a.studio_window_guide,layered_color=a.studio_layered_color,
                           layered_detail=a.studio_layered_detail,film_filter=a.studio_film_filter,
+                          local_panel=a.studio_local_panel,pack_attributes=a.studio_pack_attributes,stratify_gloss=a.studio_stratify_gloss,
                           ggx_mix_bump=a.studio_ggx_mix_bump,constant_tiles=a.studio_constant_tiles,
                           share_maps=a.studio_share_maps,filter_displaced_color=a.studio_filter_displaced_color)
         a.scene=prepare(a,Path(folder))

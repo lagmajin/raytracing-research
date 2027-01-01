@@ -3406,7 +3406,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 else if(metal==1.0) finish=3u;
                 else
 #endif
-                finish=wfRand(lobeSeed)<metal ? 3u : 0u;
+                {
+                    float draw=wfRand(lobeSeed);
+                    // Random cyclic shift of an odd-stride 256-stratum sequence.
+                    // Keep the original mixture probability and throughput.
+                    if(transmission.z==1.0 && transmission.x<=-5.0 && metal<.125) {
+                        uint scramble=wfSeed(i)^bounce*0xb5297a4du^(sampleNo>>8u)*0x68e31da4u^0x9216d5d9u;
+                        draw=wfRand(scramble)+float((sampleNo*159u)&255u)*(1.0/256.0);
+                        draw-=floor(draw);
+                    }
+                    finish=draw<metal ? 3u : 0u;
+                }
                 if(finish==3u) skin=0.0;
                 if(transmission.x<=-1.0) {
                     // The lobe probability already accounts for the Mix factor.
@@ -4003,6 +4013,24 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                             if(bounce>0u && finish==0u && wfLoad(studioBase+27u).w<=-1048576.0)
                                                 mass*=nearWindow;
                                             if(bounce==0u) mass=.6875*sqrt(cosine);
+                                        }
+                                    }
+                                    // Distance to the rectangle, not its centroid. Narrow
+                                    // strips can subtend a large angle near either end.
+                                    uint localId=uint((slot-floor(slot))*256.0);
+                                    if(localId>0u && localId<=lightCount && finish==0u) {
+                                        uint nearAddr=studioBase+1u+4u*(localId-1u);
+                                        V deltaP=wfLoad(nearAddr).xyz-org;
+                                        V duP=wfLoad(nearAddr+1u).xyz,dvP=wfLoad(nearAddr+2u).xyz;
+                                        float u2=dot(duP,duP),v2=dot(dvP,dvP);
+                                        V closest=deltaP-duP*clamp(dot(deltaP,duP)/max(u2,1e-12),-.5,.5)
+                                                        -dvP*clamp(dot(deltaP,dvP)/max(v2,1e-12),-.5,.5);
+                                        float reach=4.0*min(u2,v2);
+                                        float proximity=1.0-dot(closest,closest)/max(reach,1e-12);
+                                        if(proximity>0.0 && dot(cross(duP,dvP),deltaP)<0.0 &&
+                                           dot(n,deltaP)+.5*(abs(dot(n,duP))+abs(dot(n,dvP)))>0.0) {
+                                            dominant=localId-1u;
+                                            mass=.875*proximity;
                                         }
                                     }
                                     // Temporal light feedback is mixed with the
