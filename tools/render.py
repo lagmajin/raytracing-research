@@ -364,6 +364,9 @@ def main():
                    help='Enable timing-based DXR Studio submission batches on supported local paths')
     p.add_argument('--gpu-quiet',action='store_true',
                    help='Wait up to about 3 s for two GPU load readings below 45%% before launch (single NVIDIA GPU)')
+    p.add_argument('--studio-film-filter',action='store_true',help='Use Cycles Gaussian filtering with compatible Studio lights')
+    p.add_argument('--studio-share-maps',action='store_true',help='Share identical Blender PFM maps')
+    p.add_argument('--studio-filter-displaced-color',action='store_true',help='Filter layered displacement and albedo together')
     p.add_argument('--studio-layered-detail',action='store_true',
                    help='Experimental UV filtering and painted Beckmann detail (implies layered color)')
     p.add_argument('--studio-layered-color',action='store_true',
@@ -404,6 +407,12 @@ def main():
     if a.build: a.build=a.build.resolve()
     suffix=a.output.suffix.lower()
     blend=a.scene if a.scene.suffix.lower()=='.blend' else None
+    if a.studio_film_filter and not (blend and a.studio_analytic_lights):
+        p.error('--studio-film-filter requires Blender input and --studio-analytic-lights')
+    if a.studio_share_maps and not blend:
+        p.error('--studio-share-maps requires Blender input')
+    if a.studio_filter_displaced_color and not a.studio_layered_detail:
+        p.error('--studio-filter-displaced-color requires --studio-layered-detail')
     if a.studio_layered_detail and not blend:
         p.error('--studio-layered-detail requires Blender input')
     if a.studio_layered_color and not blend:
@@ -458,7 +467,8 @@ def main():
             export_studio(blend,a.scene,a.size,analytic_lights=a.studio_analytic_lights,
                           emissive_surfaces=a.studio_emissive_surfaces, sample_clamp=a.studio_sample_clamp,
                           window_guide=a.studio_window_guide,layered_color=a.studio_layered_color,
-                          layered_detail=a.studio_layered_detail)
+                          layered_detail=a.studio_layered_detail,film_filter=a.studio_film_filter,
+                          share_maps=a.studio_share_maps,filter_displaced_color=a.studio_filter_displaced_color)
         a.scene=prepare(a,Path(folder))
         film=Path(folder)/'frame.pfm'
         if a.cuda_oidn:

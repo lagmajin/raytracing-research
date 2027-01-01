@@ -121,3 +121,25 @@ evaluate,_=uv_graph(8,False,(mesh,0,None,Matrix.Identity(3)),True,missing_black=
 np.testing.assert_allclose(evaluate(overlay.inputs[6]),.1,atol=1e-6)
 np.testing.assert_allclose(evaluate(sink.inputs['Color']),0,atol=1e-6)
 print('Absent paint through static color graph passed')
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from blender_studio import pack_gaussian_filter, share_identical_maps
+
+with TemporaryDirectory() as tmp:
+    lamp=Path(tmp)/'test.wfl'
+    rows=['0 '*15+'0']*10
+    lamp.write_text('9\n'+'\n'.join(rows[:9]))
+    assert not pack_gaussian_filter(lamp,1.5)
+    lamp.write_text('10\n'+'\n'.join(rows))
+    assert pack_gaussian_filter(lamp,1.5)
+    assert not pack_gaussian_filter(lamp,2)
+    row=lamp.read_text().splitlines()[10].split()
+    assert row[7]=='-1834' and row[11]=='1.5'
+    scene=Path(tmp)/'test.rt'
+    scene.write_text(''.join(f'albedo-map {i} {i}.pfm\n' for i in range(3)))
+    for i in range(3):
+        (Path(tmp)/f'{i}.pfm').write_bytes(bytes([i%2]))
+    assert share_identical_maps(scene)==1
+    assert scene.read_text().splitlines()==['albedo-map 0 0.pfm','albedo-map 1 1.pfm','albedo-map 2 0.pfm']
+    assert share_identical_maps(scene)==0

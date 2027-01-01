@@ -37,6 +37,9 @@ parser.add_argument('--studio-glass',action='store_true',help='approximate camer
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
 parser.add_argument('--studio-beckmann',action='store_true',help='sample supported textured Beckmann closures and share UV-scale bump atlases')
 parser.add_argument('--studio-glossy-bump',action='store_true',help='bake mesh-specific bump maps on textured glossy closures')
+parser.add_argument('--studio-share-maps',action='store_true',help='reuse identical generated texture paths')
+parser.add_argument('--studio-filter-displaced-color',action='store_true',help='prefilter displaced layered albedo with its height')
+parser.add_argument('--studio-film-filter',action='store_true',help='import supported Cycles Gaussian pixel filter')
 parser.add_argument('--studio-layered-detail',action='store_true',help='experimental painted Beckmann normals and filtered UV graphs')
 parser.add_argument('--studio-layered-color',action='store_true',help='flatten painted UV graphs for glossy and diffuse/glossy surfaces')
 parser.add_argument('--studio-tangent-bump',action='store_true',help='bake glossy height gradients in Blender corner frames')
@@ -437,7 +440,8 @@ with ExitStack() as stack:
                         path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
                         if layered_color(m,path,mesh,len(slots),verts,matrix.to_3x3(),args.studio_beckmann,
                                          2048 if m.name in args.studio_detail else 512,
-                                         args.studio_texture_filter=='box',args.studio_layered_detail):
+                                         args.studio_texture_filter=='box',args.studio_layered_detail,
+                                         args.studio_filter_displaced_color):
                             converted[('layer',tag)]=tag
                             print('layered',m.name,tag)
                             print('material',tag,'diffuse 1 1 1',file=out)
@@ -722,3 +726,11 @@ if args.studio_window_guide:
     from blender_studio import pack_window
     print('window guide active',pack_window(args.output.with_suffix('.wfl'),windows,s.cycles.diffuse_bounces,
         flat_lamps=not s.cycles.use_light_tree,masked=args.studio_portal_mask))
+
+if args.studio and args.studio_film_filter and args.studio_analytic_lights and s.cycles.pixel_filter_type=='GAUSSIAN':
+    from blender_studio import pack_gaussian_filter
+    print('Gaussian filter active',pack_gaussian_filter(args.output.with_suffix('.wfl'),s.cycles.filter_width))
+
+if args.studio and args.studio_share_maps:
+    from blender_studio import share_identical_maps
+    print('Shared maps',share_identical_maps(args.output))

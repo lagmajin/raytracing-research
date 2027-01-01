@@ -177,7 +177,7 @@ float3 wfSurface(float4 a,float3 ray,float3 n,out float3 axis,out uint finish,ou
         }
 #endif
     }
-    if((groups.z&512u)!=0u && kind==0 && m.ior<0 && intensity.y<0) {
+    [branch] if((groups.z&512u)!=0u && kind==0 && m.ior<0 && intensity.y<0) {
         ior=-m.ior;
         // Keep one additional texel clear of resampled atlas boundaries.
         uint aw,ah,al;
@@ -238,7 +238,7 @@ float3 wfSurface(float4 a,float3 ray,float3 n,out float3 axis,out uint finish,ou
                     glow*=0.0;
                 }
 #endif
-                if(extra.g+extra.b>0.0 && asuint(a.w)!=0xffffffffu) {
+                [branch] if(extra.g+extra.b>0.0 && asuint(a.w)!=0xffffffffu) {
                     Quad face=quads[asuint(a.w)];
                     axis=glassNormal(n,face.u,face.v,face.uvU,face.uvV,extra.gb*2.0-1.0);
                 }

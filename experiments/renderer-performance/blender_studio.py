@@ -537,7 +537,7 @@ def uv_graph(size,box,paint,detail=False,missing_black=False):
     return rgb,scalar
 
 
-def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=True,enhanced=False):
+def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=True,enhanced=False,filter_color=False):
     """Flatten static UV graphs only. Leave unsupported closures to the old importer."""
     from mathutils import Matrix
     out=next((n for n in material.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
@@ -584,6 +584,8 @@ def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=Tru
                     if box:
                         for axis in (0,1):
                             for step in (1,2):
+                                if filter_color:
+                                    base=(2*base+np.roll(base,step,axis)+np.roll(base,-step,axis))*.25
                                 height=(2*height+np.roll(height,step,axis)+np.roll(height,-step,axis))*.25
     except ValueError:
         return False
@@ -1069,3 +1071,46 @@ def dielectric_map(material, path, size=512):
         f.write(f'PF\n{size} {size}\n-1.0\n'.encode())
         packed.tofile(f)
     return coating('glass',color.default_value[:3],ior.default_value)
+
+
+def pack_gaussian_filter(path,width):
+    """Use unoccupied U.w/V.w in the tenth analytic lamp, preserving legacy records."""
+    if not math.isfinite(width) or width<=0:
+        return False
+    lines=path.read_text().splitlines()
+    if len(lines)<11 or int(lines[0].split()[0])<10:
+        return False
+    row=lines[10].split()
+    if len(row)!=16 or float(row[7])!=0 or float(row[11])!=0:
+        return False
+    row[7],row[11]='-1834',format(width,'.9g')
+    lines[10]=' '.join(row)
+    path.write_text('\n'.join(lines)+'\n')
+    return True
+
+
+def share_identical_maps(path):
+    """Share byte-identical generated PFM paths, retaining material IDs and UVs."""
+    import hashlib
+    import filecmp
+    seen={}
+    lines=path.read_text().splitlines()
+    count=0
+    for i,line in enumerate(lines):
+        fields=line.split()
+        if len(fields)!=3 or fields[0]!='albedo-map' or not fields[2].endswith('.pfm'):
+            continue
+        image=path.parent/fields[2]
+        if not image.is_file():
+            continue
+        with image.open('rb') as stream:
+            digest=hashlib.blake2b(digest_size=16)
+            for block in iter(lambda:stream.read(1<<20),b''):
+                digest.update(block)
+        first=seen.setdefault(digest.digest(),fields[2])
+        if first!=fields[2] and filecmp.cmp(path.parent/first,image,shallow=False):
+            lines[i]=' '.join(fields[:2]+[first])
+            count+=1
+    if count:
+        path.write_text('\n'.join(lines)+'\n')
+    return count

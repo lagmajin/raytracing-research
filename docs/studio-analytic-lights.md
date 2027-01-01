@@ -1357,3 +1357,43 @@ of overhead. Retain for reflected-light correctness. Blender graph tests
 passed. Only selected qualityglass shader variants and beauty tested,
 not full AOV, other permutations or other GPUs. Sub1 tip 63cb3cd5
 and latest issues unchanged, no new source revision marked reviewed.
+
+## Classroom film sampling and mapped-surface timing
+
+RTX 4070 Ti, 1920x1080, seed 42, depth 5, 32 x 16 spp, three resident draws
+(median GPU ms excluding load, OIDN and save). DXR guided, Vulkan oriented64
+with daylight PSO. Same abb9cfa shader and stage timers, swapping only exports
+71 and 74, reproduced 5680.35 -> 6039.14 ms (+6.32%) on DXR. Intersection
+1178 -> 1168, shading including light selection 3716 -> 4079.5, shadow
+765 -> 770 ms (approximate independent medians). Same 607364 triangles,
+1002 additional mapped triangles, 81 -> 87 maps after restoring paint graphs.
+The changed input is sufficient to reproduce the regression. This does not
+isolate texture stalls from changed throughput and subsequent shading.
+Reordering images or descriptors yielded 6095 or 6103 ms. Narrowing the
+panel test did not help (6118 ms). No demonstrated speed recovery.
+
+On the previous layered-detail, Beckmann, portal, analytic and emissive setup,
+add --studio-film-filter --studio-share-maps --studio-filter-displaced-color.
+Gaussian jitter uses width/4 (Classroom width 1.5), independent Box-Muller
+sampling rather than the finite Cycles table. Requires a spare pair of metadata
+lanes in analytic lamp 10, otherwise retains box sampling. The optional color
+filter follows the periodic displacement prefilter and can soften detail.
+Sharing identical maps removed five 2048-square RGBA8 layers (80 MiB logical
+DXR storage, not measured peak VRAM), identical DXR HDR with Gaussian alone
+versus Gaussian plus sharing. No scene identifiers participate.
+
+| API | previous ms (previous run) | new ms | linear RGB RMSE before/after | Standard OIDN MAE before/after |
+|---|---:|---:|---:|---:|
+| DXR |6082.08|6096.51|.113612 / .113369|7.326 / 7.267|
+| Vulkan |4820.04|4859.14|.113601 / .113358|7.327 / 7.269|
+
+Saved Cycles references: 1024 spp linear, 512 spp display (8-bit).
+Peak linear channel-average at (752,514), 9x7, Cycles .965, DXR 1.102 ->
+1.013, Vulkan 1.081 -> 1.006. Leather (748,501), 22x10, display MAE
+8.095 -> 8.086 and 8.211 -> 8.118. Mean absolute vertical display intensity
+difference 1.291 -> 1.276 and 1.274 -> 1.285 vs 1.057. Pole MAE worsened
+2.15 -> 2.60 and 2.12 -> 2.62. Keep opt-in. Peak agreement after reconstruction
+does not establish BSDF agreement. No new Mitsuba or CPU render.
+See [Cycles film](https://github.com/blender/blender/blob/main/intern/cycles/scene/film.cpp)
+and [Mitchell and Netravali](https://www.cs.utexas.edu/~fussell/courses/cs384g-fall2013/lectures/mitchell/Mitchell.pdf).
+Issue heads #52 and sub1 #22, sub1 63cb3cd unchanged, no new port.

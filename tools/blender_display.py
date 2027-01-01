@@ -23,9 +23,16 @@ def develop(blend, film, output, ev=0):
                 Path(output).resolve(),str(ev))
 
 
-def export_studio(blend, dest, size=None, *, analytic_lights=False, emissive_surfaces=False, sample_clamp=None, window_guide=False, layered_color=False, layered_detail=False):
+def export_studio(blend, dest, size=None, *, analytic_lights=False, emissive_surfaces=False, sample_clamp=None, window_guide=False, layered_color=False, layered_detail=False,
+                  film_filter=False, share_maps=False, filter_displaced_color=False):
     script=Path(__file__).resolve().parents[1]/'experiments/renderer-performance/blender_geometry.py'
     flags=['--film-size',*map(str,size)] if size else []
+    if film_filter:
+        flags.append('--studio-film-filter')
+    if share_maps:
+        flags.append('--studio-share-maps')
+    if filter_displaced_color:
+        flags.append('--studio-filter-displaced-color')
     if analytic_lights:
         flags.append('--studio-analytic-lights')
     if layered_detail:

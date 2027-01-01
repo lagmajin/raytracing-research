@@ -2532,6 +2532,15 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             uint seed=wfSeed(cameraPixel)+cameraSample*0x9e3779b9u;
             float a=wfRand(seed);
             float b=wfRand(seed);
+            // Blender Gaussian reconstruction has sigma = width/4.
+            // Box-Muller uses the existing two independent camera dimensions.
+            if(studio && wfLoad(studioBase).x>=10.0 && wfLoad(studioBase+38u).w==-1834.0) {
+                float sigma=.25*wfLoad(studioBase+39u).w;
+                float radius=sigma*sqrt(-2.0*log(max(1e-8,1.0-a)));
+                float phase=6.28318530718*b;
+                a=.5+radius*cos(phase);
+                b=.5+radius*sin(phase);
+            }
             // Primary throughput and density are constants. Use the free
             // space for a full precision camera direction at silhouettes.
             // Keep lens, light and BSDF random dimensions tied to the base pixel.
