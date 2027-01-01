@@ -150,7 +150,11 @@ float3 wfSurface(float4 a,float3 ray,float3 n,out float3 axis,out uint finish,ou
     }
     if((groups.z&512u)!=0u && kind==0 && m.ior<0 && intensity.y<0) {
         ior=-m.ior;
-        float2 uv=clamp(frac(a.xy),.001,.999)*.5;
+        // Keep one additional texel clear of resampled atlas boundaries.
+        uint aw,ah,al;
+        checkerTexture.GetDimensions(aw,ah,al);
+        float2 inset=min(.5,3.0/float2(aw,ah));
+        float2 uv=clamp(frac(a.xy),inset,1.0-inset)*.5;
         float3 props=studioTex(m.textureLayer,uv+float2(0,.5));
         glow=4*studioTex(m.textureLayer,uv+float2(.5,0));
         c=studioTex(m.textureLayer,uv);

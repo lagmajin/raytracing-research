@@ -338,6 +338,26 @@ def transmission_image(sock,size):
     return np.clip(v+fac*(1-2*v),0,1)
 
 
+def image_displacement(material, image):
+    """Recognize a linear height signal driven by the same UV image."""
+    for out in material.node_tree.nodes:
+        if out.type!='OUTPUT_MATERIAL' or not out.is_active_output or out.target not in ('ALL','CYCLES'):
+            continue
+        disp=source(out.inputs['Displacement'])
+        if not disp or disp.type!='DISPLACEMENT' or disp.mute or disp.inputs['Scale'].is_linked:
+            continue
+        mul=source(disp.inputs['Height'])
+        if (not mul or mul.type!='MATH' or mul.mute or mul.operation!='MULTIPLY'
+                or mul.inputs[1].is_linked or mul.use_clamp):
+            continue
+        tex=source(mul.inputs[0])
+        if (tex and tex.type=='TEX_IMAGE' and not tex.mute and tex.image==image
+                and not tex.inputs['Vector'].is_linked and tex.projection=='FLAT'
+                and tex.extension=='REPEAT' and mul.inputs[0].links[0].from_socket.name=='Color'):
+            return (1.,mul.inputs[1].default_value*disp.inputs['Scale'].default_value)
+    return None
+
+
 def weighted_diffuse(material, mesh):
     """Constant Mix with an empty closure absorbs that branch's energy."""
     if not material.node_tree:

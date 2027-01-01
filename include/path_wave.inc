@@ -3640,10 +3640,18 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     uint lampSeed=wfSeed(i)^(bounce*0x41641bu)^0x7d9171a1u;
                                     float phase=wfRand(lampSeed)+float(sampleNo)*.618033989;
                                     float pick=phase-floor(phase);
+                                    // Favor directional sources on surfaces near an opening.
+                                    // Projected size affects the proposal only, not visibility.
+                                    V extent=V(wfLoad(studioBase+18u).w,wfLoad(studioBase+19u).w,wfLoad(studioBase+22u).w);
+                                    V apertureCenter=V(wfLoad(studioBase+11u).w,wfLoad(studioBase+14u).w,wfLoad(studioBase+15u).w);
+                                    V delta=max(abs(apertureCenter-org)-extent,V(0,0,0));
+                                    float r2=dot(extent,extent.yzx);
+                                    float nearWindow=r2/max(1e-8,r2+dot(delta,delta));
+                                    bool preferSun=lightCount>=7u && (bounce>0u || (nearWindow>.96 && wfLoad(studioBase+26u).w>0.0));
                                     float slot=bounce==0u ? wfLoad(studioBase+23u).w : 0.0;
                                     uint dominant=uint(max(0.0,slot-1.0));
                                     float mass=0.0;
-                                    if(bounce==0u && slot>0.0 && dominant<lightCount) {
+                                    if(!preferSun && bounce==0u && slot>0.0 && dominant<lightCount) {
                                         uint leader=studioBase+1u+4u*dominant;
                                         F lamp=wfLoad(leader);
                                         V toLamp=lamp.xyz-org;
@@ -3655,14 +3663,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         if(lamp.w==4.0 && dot(cross(wfLoad(leader+1u).xyz,wfLoad(leader+2u).xyz),toLamp)<0.0)
                                             mass=0.0;
                                     }
-                                    // Favor directional sources on surfaces near an opening.
-                                    // Projected size affects the proposal only, not visibility.
-                                    V extent=V(wfLoad(studioBase+18u).w,wfLoad(studioBase+19u).w,wfLoad(studioBase+22u).w);
-                                    V apertureCenter=V(wfLoad(studioBase+11u).w,wfLoad(studioBase+14u).w,wfLoad(studioBase+15u).w);
-                                    V delta=max(abs(apertureCenter-org)-extent,V(0,0,0));
-                                    float r2=dot(extent,extent.yzx);
-                                    float nearWindow=r2/max(1e-8,r2+dot(delta,delta));
-                                    if(lightCount>=7u && (bounce>0u || (nearWindow>.96 && wfLoad(studioBase+26u).w>0.0))) {
+                                    if(preferSun) {
                                         float sun=wfLoad(studioBase+26u).w;
                                         dominant=uint(max(0.0,sun-1.0));
                                         mass=0.0;
@@ -3670,8 +3671,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                             V sunDir=wfLoad(studioBase+1u+4u*dominant).xyz;
                                             // Prefer sun-facing diffuse vertices, with a uniform tail.
                                             float cosine=max(0.0,dot(n,sunDir));
-                                            mass=finish==0u ? (.125+.75*nearWindow*nearWindow)*sqrt(cosine) : .125;
-                                            if(bounce==0u) mass=.625*sqrt(cosine);
+                                            mass=finish==0u ? (.0625+.875*nearWindow*nearWindow)*sqrt(cosine) : .125;
+                                            if(bounce==0u) mass=.6875*sqrt(cosine);
                                         }
                                     }
                                     k=pick<mass ? dominant : min(lightCount-1u,uint(max(0.0,pick-mass)*float(lightCount)/(1.0-mass)));
@@ -3727,7 +3728,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #ifdef WF_SOLID_RECT
                                 bool useSolid=WF_ROUTE!=17;
 #else
-                                bool useSolid=daylight && !clearLamp && finish==0u && WF_ROUTE!=17;
+                                bool useSolid=daylight && finish==0u && WF_ROUTE!=17;
 #endif
                                 if(useSolid && center.w==0.0)
                                     omega=wfSolidRect(center.xyz-org,Uaxis,Vaxis,u,v);

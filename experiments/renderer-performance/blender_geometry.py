@@ -35,6 +35,7 @@ parser.add_argument('--studio-glass-normal',action='store_true',help='pack tange
 parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
 parser.add_argument('--studio-glass',action='store_true',help='approximate camera-visible Light Path glass with smooth transmission')
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
+parser.add_argument('--studio-displacement-bump',action='store_true',help='bake linear UV image displacement as detail normals on weighted diffuse materials')
 parser.add_argument('--studio-window-guide',action='store_true',help='guide diffuse continuations towards a planar sky opening')
 parser.add_argument('--studio-sample-clamp',action=argparse.BooleanOptionalAction,help='import Cycles contribution limits')
 parser.add_argument('--studio-analytic-lights',action='store_true',
@@ -411,13 +412,14 @@ with ExitStack() as stack:
                      'whitePaintedWindow','paintedCeiling','varnishedWoodDoor') or
                     any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes)):
                 if args.studio and mesh.uv_layers.active:
-                    from blender_studio import weighted_diffuse
+                    from blender_studio import weighted_diffuse, image_displacement, bake_detail
                     weighted=weighted_diffuse(m,mesh)
                     if weighted:
                         image,weight,overlay=weighted
-                        key=('weighted',m.as_pointer())
+                        height=image_displacement(m,image) if args.studio_displacement_bump else None
+                        key=('weighted',m.as_pointer(),(mesh.as_pointer(),len(slots),tuple(matrix.to_scale())) if height else None)
                         if key not in converted:
-                            tag='mapWeighted'+str(len(converted))
+                            tag=('mapStudio' if height else 'mapWeighted')+str(len(converted))
                             converted[key]=tag
                             path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
                             w,h=image.size
@@ -425,6 +427,8 @@ with ExitStack() as stack:
                             image.pixels.foreach_get(raw)
                             raw=linear_rgb(image,raw.reshape(h,w,4)[:,:,:3].clip(0,1))
                             data=weight*((1-overlay)*raw+overlay*np.maximum(0,2*raw-1))
+                            if height:
+                                data=bake_detail(data,raw,mesh,len(slots),verts,Matrix.Identity(3),None,height)
                             with path.open('wb') as fp:
                                 fp.write(f'PF\n{data.shape[1]} {data.shape[0]}\n-1.0\n'.encode())
                                 data.astype('<f4').tofile(fp)

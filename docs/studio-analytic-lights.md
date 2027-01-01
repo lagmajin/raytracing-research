@@ -981,3 +981,61 @@ to .006539 Vulkan vs .003676. The close total masks under-lighting at
 depth 0. Window depth 0 was .395976/.395770 vs .500472, whereas the
 2 minus 0 change was .256407/.256388 vs .256391. Investigate primary
 visibility and direct illumination before changing indirect energy.
+
+## Portal proposals and displacement on weighted diffuse images
+
+Classroom, same RTX 4070 Ti, 1920x1080, depth 5, 32 x 16 spp,
+--studio --studio-hair --studio-glass-normal --studio-analytic-lights
+--studio-emissive-surfaces --studio-window-guide --studio-displacement-bump. No cycles-room preset.
+Re-export the scene. Reference images reused with unchanged camera,
+Standard display and color-only CUDA OIDN. No external code copied.
+Related reading: [portal sampling](https://cs.dartmouth.edu/~wjarosz/publications/bitterli15portal.pdf)
+and [surface gradients](https://jcgt.org/published/0009/03/04/).
+The guide still samples one opening, not a portal-masked environment CDF.
+
+The Blender camera hides the sky portal and exterior analytic light;
+the world background is zero. Preserve this even where black is visible.
+Avoid scoring the panel when the sun proposal overrides it. Apply the
+existing solid-angle inversion to eligible shadowless rectangles too.
+Increase the sun proposal near a portal and reduce its floor on indirect
+paths. These are empirical mixture probabilities with reciprocal weights,
+not intensity multipliers. Sample clamping still biases the estimates.
+A stronger primary sun weight .875 combined with weaker secondary sun
+sampling brought window Y down to .628 despite better global RMSE.
+Rejected. No change to camera visibility flags.
+
+For an image feeding both a weighted diffuse closure and linear height
+via Multiply and Displacement, reuse the UV derivative bake. This is
+bump only. No silhouette displacement, animated mapping or solution for
+overlapping islands. Use half a texel on Vulkan, plus one guard texel
+for resampled DXR layers. Half a texel alone left cyan lines on DXR.
+Edge clamping sacrifices the outer strip of repeated tiles.
+
+| 512 spp before / after | DXR | Vulkan |
+|---|---|---|
+| Linear RMSE vs Cycles 1024 | .123963 / .124282 | .123864 / .124271 |
+| Desk Y | .116623 / .116525 | .116483 / .116503 |
+| Window Y | .652592 / .658171 | .652369 / .658156 |
+| Panel MAE vs Cycles 512 OIDN, 8 bit | 3.610 / 3.005 | 3.608 / 2.991 |
+| Window display MAE | 13.832 / 13.898 | 13.816 / 13.889 |
+| Global display MAE | 8.888 / 8.823 | 8.828 / 8.823 |
+
+Panel x1250:1570 y550:595. Same desk/window masks as above. At 128 spp
+window Y with diffuse depth limited to zero went from .395976 to .398038
+on DXR and .395770 to .398047 on Vulkan vs .500472 in Cycles. This
+includes direct illumination and is not a pure visibility AOV. Desk
+increment between limits 1 and 2 moved from .006622 to .006617 and
+.006539 to .006535 vs .003676. This change is too small to claim an
+improvement to secondary transport. The gain in panel detail does not
+resolve the remaining energy mismatch. Source and issue check unchanged
+(#52/#32 and sub1 #22 at 00155560).
+
+GPU milliseconds, resident three draws per session excluding file I/O.
+The first single draws took 4138/4366 ms (DXR/Vulkan). During a slower
+period the new medians were 9850/11608, then the previous revision
+9665/10604, then the final build 9954/10562 (ranges 9797-10093 and
+9002-11221). Load not controlled. No reliable speedup. A conservative
+back-hemisphere panel test produced identical 512 spp PFM hashes on
+both APIs but no stable timing benefit, so was removed. Keep the more
+expensive displacement bake opt-in. Verified re-export hashes of the
+scene, analytic lights and panel atlas. Blender mapping tests passed.

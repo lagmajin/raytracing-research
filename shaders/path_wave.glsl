@@ -204,7 +204,9 @@ vec3 wfSurface(vec4 a,vec3 ray,vec3 ng,out vec3 axis,out uint finish,out float r
     }
     if((uint(params.up.w)&512u)!=0u && kind==0u && m.textureWidth>0u && m.diffuse.w<0.0) {
         ior=-m.diffuse.w;
-        uv=clamp(fract(uv),.001,.999)*.5;
+        // Keep bilinear taps inside each atlas quadrant.
+        vec2 inset=1.0/vec2(m.textureWidth,m.textureHeight);
+        uv=clamp(fract(uv),inset,1.0-inset)*.5;
         vec3 props=studioTex(m,uv+vec2(0,.5));
         glow=4.*studioTex(m,uv+vec2(.5,0));
         vec3 c=studioTex(m,uv);

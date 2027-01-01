@@ -131,7 +131,7 @@ def check_flat_lamp_metadata():
 
 
 def check_absorption():
-    from blender_studio import weighted_diffuse
+    from blender_studio import weighted_diffuse, image_displacement
     m = bpy.data.materials.new('absorption-test')
     m.use_nodes = True
     mesh = bpy.data.meshes.new('empty')
@@ -152,6 +152,20 @@ def check_absorption():
     assert weighted_diffuse(m,mesh) is None
     tree.links.remove(a)
     assert weighted_diffuse(m,mesh) == (image.image,.25,0)
+    disp = tree.nodes.new('ShaderNodeDisplacement')
+    mul = tree.nodes.new('ShaderNodeMath')
+    mul.operation = 'MULTIPLY'
+    mul.inputs[1].default_value = .05
+    disp.inputs['Scale'].default_value = .1
+    link(image.outputs['Color'], mul.inputs[0])
+    link(mul.outputs[0], disp.inputs['Height'])
+    link(disp.outputs[0], out.inputs['Displacement'])
+    np.testing.assert_allclose(image_displacement(m,image.image), (1.,.005))
+    mul.use_clamp = True
+    assert image_displacement(m,image.image) is None
+    mul.use_clamp = False
+    link(image.outputs['Alpha'], mul.inputs[0])
+    assert image_displacement(m,image.image) is None
     link(image.outputs['Alpha'], diffuse.inputs['Color'])
     assert weighted_diffuse(m,mesh) is None
 
