@@ -1303,3 +1303,57 @@ in the reference. Reflection is missing before denoising. The new
 encoding alone did not fix it. Keep opt-in, no reliable general speedup.
 Blender graph checks and selected DXIL/SPIR-V qualityglass variants
 tested, not all shader permutations. Issue and sub1 checks unchanged.
+
+## Narrow Beckmann reflection of analytic rectangles
+
+Cycles 256 spp CPU border, Classroom, 1920x1080, top-left pixel
+(754,516), RGB mean before denoising and display. Reproduce with Blender
+Python running experiments/renderer-performance/blender_pixel_lights.py
+main.blend 754 516. Only the diagnostic disables lights. With all sources
+0.89957, without the chalkboard area lamp 0.06369, without the exterior
+panel 0.90375, without sun 0.89721, one bounce 0.89452. Differences
+include sampling noise. This isolates a direct glossy reflection.
+A geometric mirror ray alone misses the lamp because Blender analytic
+lamps are not mesh triangles.
+
+Native Studio now checks the existing primary Beckmann direction against
+one-sided rectangles for alpha below .02 with 1-32 lights. A hit uses
+the BSDF continuation weight, lamp smoothing, shadow flag and visibility.
+Skip rectangle NEE for that lobe so no contribution is counted twice.
+Other light types retain their original discrete probabilities. The old
+NEE-only estimator could miss the narrow peak and then clip rare large
+samples. The experiment changes sampling and the location of clamping
+together and does not isolate the bias of each. No claim of unbiased
+transport with clamping. Compare [pbrt MIS](https://www.pbr-book.org/4ed/Light_Transport_I_Surface_Reflection/A_Better_Path_Tracer)
+and [Cycles surface integration](https://github.com/blender/blender/blob/main/intern/cycles/kernel/integrator/shade_surface.h).
+Independent implementation, no external code imported.
+
+With --studio-layered-detail, missing named geometry paint in a supported
+mixed UV graph supplies black before the ramp. Four of six parts using
+the same painted door material had no color layer. Pure glossy graphs
+keep their old fallback. No object, material, scene or pixel selection
+in production. Same settings as previous filtered run including Vulkan
+daylight PSO. Saved previous 512 spp films vs new 512 spp, same OIDN
+Standard display and earlier rectangles. Cycles 1024 linear reference.
+
+| Metric | DXR before / after | Vulkan before / after |
+|---|---:|---:|
+| Clasp linear peak, reference .965 | .162 / 1.102 | .169 / 1.081 |
+| Clasp display MAE | 21.71 / 10.95 | 21.95 / 11.03 |
+| Door display MAE | 7.01 / 4.79 | 7.07 / 4.85 |
+| Leather display MAE | 8.08 / 8.10 | 8.19 / 8.21 |
+| Full display MAE | 7.44954 / 7.32592 | 7.45105 / 7.32721 |
+| Full HDR RMSE | .113722 / .113612 | .113712 / .113601 |
+
+RTX 4070 Ti resident GPU medians of three, excluding setup, OIDN and
+saving. Prior session baseline DXR 5718.35 ms, Vulkan 4846.62 ms.
+Initial native gate 6099.31 / 4831.17 ms, combined flag and unsigned
+range check 6082.08 / 4820.04 ms. Identical first-draw PFM hashes
+between the two fixed variants. DXR remains 6.36% slower and Vulkan
+0.55% faster than the previous session, with no confidence claim for
+sub-percent timing changes. Reflection-only exploratory DXR trial with
+old maps and no native gate took 5720.65 ms, not a controlled attribution
+of overhead. Retain for reflected-light correctness. Blender graph tests
+passed. Only selected qualityglass shader variants and beauty tested,
+not full AOV, other permutations or other GPUs. Sub1 tip 63cb3cd5
+and latest issues unchanged, no new source revision marked reviewed.

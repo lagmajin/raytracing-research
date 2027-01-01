@@ -114,3 +114,10 @@ pixels[:,:,3]=1
 test_image.image.pixels.foreach_set(pixels.ravel())
 np.testing.assert_allclose(filtered_uv(test_image,2,True),.25,atol=1e-6)
 print('Nonintegral UV filtering passed')
+
+# A missing paint layer is black before Bright/Contrast, not a graph failure.
+attr.attribute_name='absent_paint'
+evaluate,_=uv_graph(8,False,(mesh,0,None,Matrix.Identity(3)),True,missing_black=True)
+np.testing.assert_allclose(evaluate(overlay.inputs[6]),.1,atol=1e-6)
+np.testing.assert_allclose(evaluate(sink.inputs['Color']),0,atol=1e-6)
+print('Absent paint through static color graph passed')

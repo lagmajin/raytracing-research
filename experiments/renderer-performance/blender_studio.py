@@ -476,7 +476,7 @@ def filtered_uv(node,size,box):
     return row(c)*(1-v[:,None,None])+row(d)*v[:,None,None]
 
 
-def uv_graph(size,box,paint,detail=False):
+def uv_graph(size,box,paint,detail=False,missing_black=False):
     cache={}
     def rgb(sock):
         node=source(sock)
@@ -490,6 +490,13 @@ def uv_graph(size,box,paint,detail=False):
             value=(filtered_uv if detail else image_pixels)(node,size,box)
         elif paint and node.type=='ATTRIBUTE' and node.attribute_type=='GEOMETRY' and sock.links[0].from_socket.name=='Color':
             mesh,slot,verts,transform=paint
+            if (missing_black and node.attribute_name and node.attribute_name not in mesh.attributes
+                    and not node.attribute_name.startswith(('geom:', 'object:'))):
+                # Absent named geometry color is black. Keep evaluating downstream
+                # ramps and Overlay instead of dropping the complete UV graph.
+                value=np.zeros((size,size,3),dtype='f')
+                cache[node]=value
+                return value
             if node.attribute_name not in mesh.color_attributes:
                 raise ValueError
             # Overlay on middle grey returns the interpolated linear attribute.
@@ -549,7 +556,7 @@ def layered_color(material,path,mesh,slot,verts,linear,beckmann,size=512,box=Tru
     f=root.inputs[0].default_value
     if not 0<f<1 or any(x.is_linked or x.default_value!=0 for x in (a.inputs['Roughness'],b.inputs['Anisotropy'])):
         return False
-    rgb,scalar=uv_graph(size,box,paint,enhanced)
+    rgb,scalar=uv_graph(size,box,paint,enhanced,missing_black=enhanced)
     try:
         base=rgb(a.inputs['Color'])
         socket=b.inputs['Color']

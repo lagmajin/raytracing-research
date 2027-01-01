@@ -3695,6 +3695,37 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     // extra vertex, retaining the original NEE depth.
                     if(studio && last) lightCount=0u;
 #endif
+                    // Analytic rectangles are absent from the geometry BVH.
+                    // For a narrow primary reflection use the sampled BSDF
+                    // direction exclusively for these lights (no NEE overlap).
+                    bool panelRay=(wfFlags()&2560u)==2560u && bounce==0u && finish==6u &&
+                                  rough<.02 && lightCount-1u<32u;
+                    if(panelRay && pdf>0.0 && dot(n,nextDir)>0.0) {
+                        V origin=p+offsetNormal*1e-5;
+                        for(uint lampId=0u;lampId<lightCount;++lampId) {
+                            uint rec=studioBase+1u+4u*lampId;
+                            F lamp=wfLoad(rec);
+                            if(lamp.w!=0.0 && lamp.w!=4.0) continue;
+                            V uEdge=wfLoad(rec+1u).xyz,vEdge=wfLoad(rec+2u).xyz;
+                            V area=cross(uEdge,vEdge),delta=lamp.xyz-origin;
+                            float proj=-dot(area,nextDir);
+                            if(proj<=0.0) continue;
+                            V q=cross(delta,nextDir);
+                            if(max(abs(dot(q,uEdge)),abs(dot(q,vEdge)))>.5*proj) continue;
+                            float t=-dot(area,delta)/proj;
+                            if(t<=3e-5) continue;
+                            F power=wfLoad(rec+3u);
+                            V radiance=beta*power.xyz;
+                            if(power.w<0.0) radiance*=t*t/(t*t-power.w);
+                            if(lamp.w==0.0)
+                                radiance*=wfNativeShadow(origin,nextDir,t-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
+                            V reflected=wfLimitStudio(radiance,studioBase,studio,bounce,1.0,false)/wfNorm;
+                            wfAdd(size,i,reflected,bounce,primarySplit ? 16777215.0 : 0.0);
+#ifdef WF_LIGHT_LAYERS
+                            wfLayerAdd(size,i,lampId,bounce,reflected);
+#endif
+                        }
+                    }
 #ifdef WF_TEST_BOUND
                     // Only a zero upper bound is safe for arbitrary emitter power.
                     // No epsilon or underflowed product. A black base may still
@@ -4045,6 +4076,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 F center=wfLoad(j);
                                 bool clearLamp=center.w>=4.0;
                                 if(clearLamp) center.w-=4.0;
+                                if(panelRay && center.w==0.0) continue;
                                 V Uaxis=wfLoad(j+1u).xyz,Vaxis=wfLoad(j+2u).xyz;
                                 // A one-sided panel seen from behind contributes zero for
                                 // every point on it. Leave the single-draw accumulator empty.
