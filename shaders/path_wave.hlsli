@@ -155,9 +155,26 @@ float3 wfSurface(float4 a,float3 ray,float3 n,out float3 axis,out uint finish,ou
         checkerTexture.GetDimensions(aw,ah,al);
         float2 inset=min(.5,3.0/float2(aw,ah));
         float2 uv=clamp(frac(a.xy),inset,1.0-inset)*.5;
+#ifdef WF_TEST_SHARE
+        float3 props;
+        uint3 key=uint3(m.textureLayer,asuint(uv));
+        bool leader=WaveIsFirstLane();
+        bool reuse=all(key==WaveReadLaneFirst(key));
+
+        props=glow=c=float3(0,0,0);
+        if(leader || !reuse) {
+            props=studioTex(m.textureLayer,uv+float2(0,.5));
+            glow=4*studioTex(m.textureLayer,uv+float2(.5,0));
+            c=studioTex(m.textureLayer,uv);
+        }
+        props=reuse ? WaveReadLaneFirst(props) : props;
+        glow=reuse ? WaveReadLaneFirst(glow) : glow;
+        c=reuse ? WaveReadLaneFirst(c) : c;
+#else
         float3 props=studioTex(m.textureLayer,uv+float2(0,.5));
         glow=4*studioTex(m.textureLayer,uv+float2(.5,0));
         c=studioTex(m.textureLayer,uv);
+#endif
         skin=props.b;
 #ifndef WF_CLEAR_SHADOW
         if(skin>0) c=lerp(c,studioTex(m.textureLayer,uv+.5),skin);

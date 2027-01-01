@@ -668,7 +668,8 @@
       "commit": "b606ad9939ba076952c99e3a1a3e0a5d10f37fd9",
       "topics": [
         "GPU wavefront work queues",
-        "queue capacity by scanline pass"
+        "queue capacity by scanline pass",
+        "src/pbrt/wavefront/surfscatter.cpp basic/universal material queues and LightSampler selection (Apache-2.0, no code imported)"
       ]
     },
     {

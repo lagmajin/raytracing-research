@@ -3364,6 +3364,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 if(dot(axis,-d.xyz)>.01 && dot(axis,n)>0.0) n=axis;
             } else if(metal>=0.0) {
                 uint lobeSeed=seed^0x829e8a45u;
+#ifdef WF_TEST_SPECIAL
+                // The lobe seed is private and wfRand is strictly below one.
+                if(metal==0.0) finish=0u;
+                else if(metal==1.0) finish=3u;
+                else
+#endif
                 finish=wfRand(lobeSeed)<metal ? 3u : 0u;
                 if(finish==3u) skin=0.0;
                 if(transmission.x<=-1.0) {
@@ -3555,6 +3561,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         nextDir=a<guide ? wfCoatSample(n,axis,-d.xyz,wfCoatAlpha(tint,rough),a/guide,b)
                                        : wfCosine(n,(a-guide)/(1.0-guide),b);
                         float pMix=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough,guide);
+#ifdef WF_TEST_SPECIAL
+                        pdf=pMix;
+#endif
                         nextResponse=wfResponse(tint,n,axis,-d.xyz,nextDir,finish,rough,transmission,studioBase,nextSpec);
                         beta=incoming*nextResponse
                             *(max(0.0,dot(n,nextDir))/(3.14159265*max(pMix,1e-12)));
@@ -3567,7 +3576,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         beta=incoming*nextResponse;
                         if(finish==4u) beta/=a<.7 ? .7 : .3;
                     }
+#ifdef WF_TEST_SPECIAL
+                    if(finish==0u) pdf=sfClamp(dot(n,nextDir))/3.14159265;
+                    else if(finish!=6u && !(finish==1u && (wfFlags()&8u)!=0u))
+                        pdf=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough,guide);
+#else
                     if(finish!=6u) pdf=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough,guide);
+#endif
 #ifdef WF_RECEIVER_GUIDE
                     if(studio && bounce==0u && !last && wfResearch()==0u &&
                        (studioWord()&1048576u)!=0u && wfLoad(studioBase).x>=5.0 &&
@@ -3644,6 +3659,19 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     // The final trace is only for emitter hits. Supply one
                     // extra vertex, retaining the original NEE depth.
                     if(studio && last) lightCount=0u;
+#endif
+#ifdef WF_TEST_BOUND
+                    // Only a zero upper bound is safe for arbitrary emitter power.
+                    // No epsilon or underflowed product. A black base may still
+                    // have an interface reflection, transmission or a coat.
+                    if(studio && finish==0u && interfaceF==0.0 && wfResearch()==0u &&
+                       (incoming.x==0.0 || tint.x==0.0) &&
+                       (incoming.y==0.0 || tint.y==0.0) &&
+                       (incoming.z==0.0 || tint.z==0.0)) lightCount=0u;
+#endif
+#ifdef WF_TEST_NOEYE
+                    // Diagnostic only. Retain BSDF continuation without explicit NEE.
+                    if(studio) lightCount=0u;
 #endif
                     if(lightCount>0u) {
                         float lightDraw=wfRand(seed);
@@ -3948,6 +3976,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     total+=score;
                                     if(l==0u || wfRand(seed)*total<score) { k=l; chosen=score; }
                                 }
+#ifdef WF_TEST_PICK
+                                // Consume the chosen ID and its probability before emitter sampling.
+                                wfAcc(i,V(float(k),chosen,total));
+                                continue;
+#endif
                                 uint j=studioBase+1u+4u*k;
                                 F center=wfLoad(j);
                                 bool clearLamp=center.w>=4.0;

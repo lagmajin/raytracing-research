@@ -224,9 +224,26 @@ vec3 wfSurface(vec4 a,vec3 ray,inout vec3 ng,out vec3 axis,out uint finish,out f
         // Keep bilinear taps inside each atlas quadrant.
         vec2 inset=1.0/vec2(m.textureWidth,m.textureHeight);
         uv=clamp(fract(uv),inset,1.0-inset)*.5;
+#ifdef WF_TEST_SHARE
+        vec3 props,c;
+        uvec3 key=uvec3(floatBitsToUint(a.z),floatBitsToUint(uv));
+        bool leader=subgroupBallotFindLSB(subgroupBallot(true))==gl_SubgroupInvocationID;
+        bool reuse=all(equal(key,subgroupBroadcastFirst(key)));
+
+        props=glow=c=vec3(0,0,0);
+        if(leader || !reuse) {
+            props=studioTex(m,uv+vec2(0,.5));
+            glow=4.*studioTex(m,uv+vec2(.5,0));
+            c=studioTex(m,uv);
+        }
+        props=reuse ? subgroupBroadcastFirst(props) : props;
+        glow=reuse ? subgroupBroadcastFirst(glow) : glow;
+        c=reuse ? subgroupBroadcastFirst(c) : c;
+#else
         vec3 props=studioTex(m,uv+vec2(0,.5));
         glow=4.*studioTex(m,uv+vec2(.5,0));
         vec3 c=studioTex(m,uv);
+#endif
         skin=props.b;
 #ifndef WF_CLEAR_SHADOW
         if(skin>0.) c=mix(c,studioTex(m,uv+.5),skin);

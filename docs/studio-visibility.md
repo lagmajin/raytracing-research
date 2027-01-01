@@ -253,3 +253,98 @@ OIDN Standard PNG max channel difference 0 / 1 level. Against stored Cycles
 1024 spp HDR, RMSE before and after 0.113807 / 0.113801 respectively by API.
 Against Cycles 512 spp OIDN, display MAE 7.5620 / 7.5694 levels after.
 One scene and seed, no general speed or cross-engine parity guarantee.
+
+## Fused shade diagnostics and material experiments
+
+The [pbrt-v4 wavefront code](https://github.com/mmp/pbrt-v4/blob/b606ad9939ba076952c99e3a1a3e0a5d10f37fd9/src/pbrt/wavefront/surfscatter.cpp)
+separates material queues and samples a light inside surface processing.
+[Collaborative Texture Filtering](https://research.nvidia.com/labs/rtr/publication/akeninemoller2025collaborative/)
+motivates amortizing texture work across lanes. The experiments below are
+independent implementations. Sharing identical filtered results is more
+restrictive than sharing overlapping texels. No external code was imported.
+
+Configure RT_DXR_SHADE_STUDY or RT_VULKAN_SHADE_STUDY independently.
+Rebuild rt_path_wave_dxr or rt_path_wave_vk for the qualityglass path.
+Use separate build/output directories for diagnostic and production films.
+All modes retain the original camera, lighting, scene geometry and spp.
+
+* OFF uses the prior shader.
+* NOEYE disables explicit next-event estimation at Studio diffuse/glossy
+  vertices. PICK keeps the light ID draw and consumes its weights in a
+  diagnostic write, stopping before the emitter position is sampled.
+  Neither is a valid beauty image. Use base visibility without adaptive
+  history for this study. Two-candidate resampling and light-dependent
+  continuation can invalidate the subtraction on other paths.
+* SPECIAL dispatches within the shader using actual material/lobe values.
+  It bypasses the private RNG for metallic endpoints, specializes the
+  Lambertian PDF and reuses the coat mixture PDF. No per-asset shader JIT.
+* SHARE has the first active lane broadcast the packed atlas properties,
+  emission and color. Only exact layer/material and UV bit matches reuse
+  them. Other lanes sample normally. Vulkan requires subgroup ballot.
+* BOUND skips selection for plain diffuse surfaces only when the
+  incoming throughput or tint is exactly zero in each channel and there
+  is no interface reflection. Never infer zero by multiplying tiny
+  values. No assumption about maximum emitter power. SPECIAL_BOUND
+  combines the two independent tests.
+
+### Measurement
+
+For each diagnostic build run the following with a distinct log name,
+using the matching build binaries. Use separate runs without --stages
+for end-to-end GPU timing. Repeat with vulkan.
+
+```powershell
+python tools/studio_visibility.py --stages scene.rt out/full dxr base > full.log
+# Repeat for NOEYE and PICK builds, logging to noeye.log and pick.log.
+python tools/studio_shade_cost.py dxr full.log noeye.log pick.log
+```
+
+Classroom, RTX 4070 Ti, resident 1920x1080, 32 x 16 spp, depth 5,
+seed 42. Medians of three draws. GPU timestamps in milliseconds:
+
+| Shade dispatch | DXR | Vulkan |
+|---|---:|---:|
+| A. Material, BSDF continuation and queue overhead | 2822.88 | 2182.02 |
+| B. A plus light ID and probability diagnostic | 2990.16 | 2600.96 |
+| C. Full | 3197.16 | 2795.85 |
+| Light selection estimate B - A | 167.28 | 418.94 |
+| Remaining direct work estimate C - B | 207.00 | 194.89 |
+
+Only A, B and C are timed. Differences include register pressure,
+compiler changes and diagnostic output. A includes more than texture
+evaluation. The remaining work includes emitter sampling, directional
+BSDF evaluation and writing shadow requests. Shadow traversal runs in
+its own dispatch. Do not add these differences to the full shade time.
+
+### Production path, no stage timestamps
+
+Same conditions as above, including all 512 samples. Visibility mode base.
+No startup, OIDN or PNG time. Each row used its own resident session.
+Grouped tests, candidate sessions before the OFF control.
+
+| Shader | DXR median ms | Vulkan median ms |
+|---|---:|---:|
+| OFF | 5156.87 | 4877.75 |
+| SPECIAL | 5169.97 | 4792.15 |
+| BOUND | 5255.74 | 4875.38 |
+| SHARE | 5177.52 | 4789.60 |
+| SPECIAL_BOUND | 5198.49 | 4799.25 |
+
+DXR linear HDR was bit-identical for all four candidates. Vulkan SHARE
+and BOUND also matched exactly. SPECIAL and SPECIAL_BOUND changed three
+Vulkan pixels (RGB RMSE 0.000004835, max absolute difference 0.006868).
+The largest OIDN display difference was two 8-bit levels for those variants,
+zero elsewhere. All linear RMSEs vs the saved 1024 spp Cycles reference
+round to 0.113807 DXR or 0.113801 Vulkan. Display MAE against the saved
+512 spp Cycles OIDN Standard image was 7.5620 and 7.5694 levels.
+This is a single seed and camera. Neither exact-match frequency within
+waves nor the number of black diffuse hits was counted. Timing alone
+does not demonstrate bandwidth savings or generalization.
+
+Reverse order Vulkan replay (OFF first, SHARE second) gave 4931.82
+vs 4835.60 ms, 1.95% lower versus 1.81% in the first comparison.
+The replay PFM hashes matched. Prefer SHARE as an opt-in Vulkan setting
+for this workload. Leave defaults unchanged across devices and scenes.
+DXR had no win. SPECIAL has a small Vulkan image delta and no proven
+advantage over SHARE. BOUND alone did not yield a meaningful gain.
+Sub1 main 63cb3cd5 and latest issue lists checked, no new dependency.

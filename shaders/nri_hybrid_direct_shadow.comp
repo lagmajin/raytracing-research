@@ -1,4 +1,7 @@
 #version 460
+#ifdef WF_TEST_SHARE
+#extension GL_KHR_shader_subgroup_ballot : require
+#endif
 #ifdef WF_SHARE_EMITTER
 #extension GL_KHR_shader_subgroup_vote : require
 #extension GL_KHR_shader_subgroup_ballot : require
