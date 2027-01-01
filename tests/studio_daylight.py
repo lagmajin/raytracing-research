@@ -31,7 +31,7 @@ def check_lamps():
     for count in (6, 10, 255):
         u = (np.arange(count*1600)+.5)/(count*1600)
         for dominant in (0, count-1):
-            for mass in (0, .25, .0625 if count >= 7 else 0):
+            for mass in (0, .125, .25, .375, .0625 if count >= 7 else 0, .09375 if count >= 7 else 0):
                 k = np.where(u < mass, dominant, np.floor((u-mass)*count/(1-mass))).astype(int)
                 prob = (1-mass)/count + mass*(k == dominant)
                 np.testing.assert_allclose(np.bincount(k, weights=1/prob)/len(u), np.ones(count))

@@ -3552,11 +3552,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     float pick=phase-floor(phase);
                                     float slot=wfLoad(studioBase+23u).w;
                                     uint dominant=uint(max(0.0,slot-1.0));
-                                    float mass=slot>0.0 && dominant<lightCount && bounce==0u ? .25 : 0.0;
+                                    float mass=0.0;
+                                    if(bounce==0u && slot>0.0 && dominant<lightCount) {
+                                        V toLamp=wfLoad(studioBase+1u+4u*dominant).xyz-org;
+                                        float facing=dot(n,toLamp)/sqrt(max(dot(toLamp,toLamp),1e-12));
+                                        mass=.125+.25*clamp(facing,0.0,1.0);
+                                    }
                                     if(bounce>0u && lightCount>=7u) {
                                         float sun=wfLoad(studioBase+26u).w;
                                         dominant=uint(max(0.0,sun-1.0));
-                                        mass=lightCount>=7u && sun>0.0 && dominant<lightCount ? .0625 : 0.0;
+                                        mass=sun>0.0 && dominant<lightCount ? (bounce>1u ? .09375 : .0625) : 0.0;
                                     }
                                     k=pick<mass ? dominant : min(lightCount-1u,uint(max(0.0,pick-mass)*float(lightCount)/(1.0-mass)));
                                     total=float(lightCount);
@@ -3628,7 +3633,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 w=flux.xyz*attenuation*(total/(chosen*float(lightCount)));
                                 // Resample the two unshadowed estimates, not visibility.
                                 // w already contains the reciprocal discrete proposal.
-                                float score=max(dot(w,V(.25,.55,.20))*(finish==4u ? abs(dot(n,dir)) : max(0.0,dot(n,dir))),0.0);
+                                float score=trials==1u ? 0.0 : max(dot(w,V(.25,.55,.20))*(finish==4u ? abs(dot(n,dir)) : max(0.0,dot(n,dir))),0.0);
                                 sumScore+=score;
                                 if(candidate==0u || wfRand(seed)*sumScore<score) {
                                     selectedW=w; selectedDir=dir;

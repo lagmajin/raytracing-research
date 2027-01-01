@@ -20,8 +20,8 @@ export is needed. No change to the sun's strength, exposure or color.
   This simplified proposal does not implement the luminance tables in
   [Portal-Masked Environment Map Sampling](https://www.benedikt-bitterli.me/pmems.html).
 * For ordinary direct lighting use a shifted low-discrepancy sequence.
-  At the first surface allocate 25% to the area light of largest luminance times area if present
-  and 75% uniformly across all lights, including that area light. This
+  At the first surface allocate 12.5% to 37.5% to the area light of largest luminance times area if present
+  and the remainder uniformly across all lights, including that area light. This
   avoids scoring every lamp per draw. The fallback with no area light is
   uniform. The inverse discrete probability is applied before clamping.
   The result with clamps is biased and depends on the proposal. Do not
@@ -32,10 +32,49 @@ export is needed. No change to the sun's strength, exposure or color.
   image-driven bump are baked as described below. The sampled desk surfaces use
   diffuse closures, so no extra specular coat was added.
 
+### Receiver orientation and the cost of clamping
+
+Same export and settings as below, comparing bdc0127 and the new shader.
+The area bonus is 1/8 + max(0, cos(receiver, center direction))/4,
+capped at 3/8. The uniform path retains support and the reciprocal uses
+the sum of probabilities. This one-center approximation does not implement
+[adaptive tree splitting](https://fpsunflower.github.io/ckulla/data/many-lights-hpg2018.pdf).
+Skip candidate scoring for a single draw. Vulkan's clear-shadow shader
+now shares one fourth-quadrant atlas lookup across skin and non-skin
+lanes. This does not halve per-pixel fetches. No isolated stage timing.
+
+|API|GPU ms old / new in run order|linear RGB RMSE|window signed Y P99|window Y RMSE|
+|---|---|---|---|---|
+|DXR|393.984 889.823 719.090 / 410.329 403.363 920.871|.147239 to .147276|.42248 to .37402|.34794 to .34636|
+|Vulkan|531.393 936.823 917.413 / 470.354 433.829 1053.799|.147091 to .147129|.42340 to .37416|.34782 to .34627|
+
+AB BA AB with large external load shifts. DXR lost two pairs, Vulkan
+lost one. Do not infer speedups from these medians. Display RGB8 RMSE
+fell from 24.912 to 24.906 and 24.722 to 24.712 respectively. Global
+P99.9 absolute Y error rose from 1.237 to 1.245. Keep the daylight
+guide experimental. Doubling the portal cap and scale with combined
+sun/area bonuses gave .15255 DXR linear RMSE. Raising primary area
+bonus alone to .5 gave .14907. Neither was retained.
+
+Explicit bounced lamp AOV mean Y .023874 to .024134 and .025446 to
+.025729, largely offset by direct Y .046110 to .045603 and .046499
+to .045972. Beauty .193905 / .196803 vs .22544 reference. The window
+accounts for 42.85% / 47.10% of the signed full-frame deficit. These
+are spatial shares, not independent causal fractions.
+
+Diagnostic only: set the indirect clamp W in the second lamp's third
+float4 from -9 to zero on a copy of the export. Mean Y rose to .203899
+/ .208832, but peak Y went from 2.56 to 32.72 / 20.68 and window Y
+RMSE to .4440 on both. This isolates a loss mechanism, not the cause
+of the entire difference from Cycles, which also clamps. For fixed
+nonnegative contribution x, selection probability p and cap C, the
+expected clipped contribution is min(x,pC). Changing proposals can
+therefore change the mean. Keep the source clamps.
+
 ### Painted surfaces and indirect daylight
 
 Re-export the scene with the command above. For subsequent ordinary
-lamp draws, assign 1/16 to the strongest sun (RGB sum) and the rest
+lamp draws, assign 1/16 at bounce one and 3/32 thereafter to the strongest sun (RGB sum) and the rest
 uniformly, or use uniform sampling without a sun hint (including six
 lamps). The seventh lamp carries the optional one-based hint. This is
 an empirical sampling choice, not an energy multiplier. Emission seen

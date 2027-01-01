@@ -209,10 +209,12 @@ vec3 wfSurface(vec4 a,vec3 ray,vec3 ng,out vec3 axis,out uint finish,out float r
         glow=4.*studioTex(m,uv+vec2(.5,0));
         vec3 c=studioTex(m,uv);
         skin=props.b;
+#ifndef WF_CLEAR_SHADOW
         if(skin>0.) c=mix(c,studioTex(m,uv+.5),skin);
-#ifdef WF_CLEAR_SHADOW
-        if(skin==0.0) {
-            vec3 extra=studioTex(m,uv+.5);
+#else
+        vec3 extra=studioTex(m,uv+.5);
+        if(skin>0.) c=mix(c,extra,skin);
+        else {
             transmission.x=extra.r;
 #ifdef WF_STUDIO_TRANSMISSION
             if(extra.r>=.5 && glow.b>3.99) {
