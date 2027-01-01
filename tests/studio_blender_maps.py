@@ -130,8 +130,35 @@ def check_flat_lamp_metadata():
                 assert (lane[7],lane[11]) == expected
 
 
+def check_absorption():
+    from blender_studio import weighted_diffuse
+    m = bpy.data.materials.new('absorption-test')
+    m.use_nodes = True
+    mesh = bpy.data.meshes.new('empty')
+    tree = m.node_tree
+    out = next(n for n in tree.nodes if n.type == 'OUTPUT_MATERIAL')
+    mix = tree.nodes.new('ShaderNodeMixShader')
+    mix.inputs[0].default_value = .25
+    diffuse = tree.nodes.new('ShaderNodeBsdfDiffuse')
+    diffuse.inputs['Roughness'].default_value = 0
+    image = tree.nodes.new('ShaderNodeTexImage')
+    image.image = bpy.data.images.new('linear-test', 2, 2)
+    link = tree.links.new
+    link(image.outputs['Color'], diffuse.inputs['Color'])
+    link(mix.outputs[0], out.inputs['Surface'])
+    a = link(diffuse.outputs[0], mix.inputs[1])
+    assert weighted_diffuse(m,mesh) == (image.image,.75,0)
+    link(diffuse.outputs[0], mix.inputs[2])
+    assert weighted_diffuse(m,mesh) is None
+    tree.links.remove(a)
+    assert weighted_diffuse(m,mesh) == (image.image,.25,0)
+    link(image.outputs['Alpha'], diffuse.inputs['Color'])
+    assert weighted_diffuse(m,mesh) is None
+
+
 if __name__ == '__main__':
     check_flat_lamp_metadata()
     check()
     check_mix()
+    check_absorption()
     print('Studio mapping and linear prefilter passed')

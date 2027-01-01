@@ -411,6 +411,27 @@ with ExitStack() as stack:
                      'whitePaintedWindow','paintedCeiling','varnishedWoodDoor') or
                     any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes)):
                 if args.studio and mesh.uv_layers.active:
+                    from blender_studio import weighted_diffuse
+                    weighted=weighted_diffuse(m,mesh)
+                    if weighted:
+                        image,weight,overlay=weighted
+                        key=('weighted',m.as_pointer())
+                        if key not in converted:
+                            tag='mapWeighted'+str(len(converted))
+                            converted[key]=tag
+                            path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
+                            w,h=image.size
+                            raw=np.empty(w*h*4,dtype=np.float32)
+                            image.pixels.foreach_get(raw)
+                            raw=linear_rgb(image,raw.reshape(h,w,4)[:,:,:3].clip(0,1))
+                            data=weight*((1-overlay)*raw+overlay*np.maximum(0,2*raw-1))
+                            with path.open('wb') as fp:
+                                fp.write(f'PF\n{data.shape[1]} {data.shape[0]}\n-1.0\n'.encode())
+                                data.astype('<f4').tofile(fp)
+                            print('material',tag,'diffuse 1 1 1',file=out)
+                            print('albedo-map',tag,path.name,file=out)
+                        slots.append(converted[key])
+                        continue
                     if m.original.as_pointer() in uv_colors:
                         data,raw,params=uv_colors[m.original.as_pointer()]
                         key=('uv_color',m.as_pointer(),(mesh.as_pointer(),len(slots),

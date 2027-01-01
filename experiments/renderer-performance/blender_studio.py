@@ -338,6 +338,47 @@ def transmission_image(sock,size):
     return np.clip(v+fac*(1-2*v),0,1)
 
 
+def weighted_diffuse(material, mesh):
+    """Constant Mix with an empty closure absorbs that branch's energy."""
+    if not material.node_tree:
+        return None
+    out=next((n for n in material.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
+              and n.is_active_output and n.target in ('ALL','CYCLES')),None)
+    mix=source(out.inputs['Surface']) if out else None
+    if not mix or mix.type!='MIX_SHADER' or mix.mute or mix.inputs[0].is_linked:
+        return None
+    a,b=mix.inputs[1:3]
+    if a.is_linked==b.is_linked:
+        return None
+    bsdf=source(a if a.is_linked else b)
+    if (not bsdf or bsdf.type!='BSDF_DIFFUSE' or bsdf.mute or bsdf.inputs['Normal'].is_linked
+            or bsdf.inputs['Roughness'].is_linked or bsdf.inputs['Roughness'].default_value!=0):
+        return None
+    f=mix.inputs[0].default_value
+    weight=1-f if a.is_linked else f
+    socket=bsdf.inputs['Color']
+    tex=source(socket)
+    overlay=0.0
+    if tex and tex.type=='MIX' and not tex.mute and tex.data_type=='RGBA' and tex.blend_type=='OVERLAY':
+        # Missing geometry attributes evaluate to black, including after positive gamma.
+        other=source(tex.inputs[7])
+        if other and other.type=='GAMMA' and not other.mute:
+            if other.inputs['Gamma'].is_linked or other.inputs['Gamma'].default_value<=0:
+                return None
+            other=source(other.inputs['Color'])
+        if (not other or other.type!='ATTRIBUTE' or other.mute or other.attribute_type!='GEOMETRY'
+                or not other.attribute_name or other.attribute_name in mesh.attributes
+                or tex.inputs[0].is_linked):
+            return None
+        overlay=tex.inputs[0].default_value
+        socket=tex.inputs[6]
+        tex=source(socket)
+    if (not tex or tex.type!='TEX_IMAGE' or tex.mute or not tex.image or
+            socket.links[0].from_socket.name!='Color' or tex.inputs['Vector'].is_linked or tex.projection!='FLAT' or tex.extension!='REPEAT'):
+        return None
+    return tex.image,weight,overlay
+
+
 def diffuse_gloss_mix(surface, path, size, box):
     """Image diffuse plus a constant neutral isotropic glossy closure."""
     if surface.mute or surface.inputs[0].is_linked:

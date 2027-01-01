@@ -932,3 +932,52 @@ before and 8.584/3.227 balanced on DXR, 8.535/3.156 and 8.536/3.154
 on Vulkan. These measure contrast, not legibility or texture fidelity.
 Single scene; no general quality guarantee. Daylight tests passed.
 Issue/source check unchanged (#52/#32, sub1 #22 at 00155560).
+
+## Absorbing Mix Shader and emission isolation
+
+Classroom, same RTX 4070 Ti, camera, depth 5, flat lamps, sky guide,
+emissive surfaces and 32 batches of 16 samples at 1920x1080 as above.
+The wall planks were assigned a constant fallback. Recognize a constant
+Mix Shader with exactly one connected smooth diffuse closure. Bake the
+image times its branch weight (the empty branch contributes zero).
+Support black Overlay with an absent geometry attribute and positive
+gamma. No object names or coordinates select this conversion. This is
+a color bake only. A displacement atlas trial produced colored seams
+on repeated UVs and was dropped. Re-export the blend to see the fix.
+
+| Measurement | DXR before / after | Vulkan before / after |
+|---|---|---|
+| Linear RMSE vs independent Cycles 1024 | .126785 / .123963 | .126677 / .123864 |
+| Desk Y (Cycles 512 .116366) | .127588 / .116623 | .127430 / .116483 |
+| Window Y (.756382) | .655011 / .652592 | .654776 / .652369 |
+| Ceiling Y (.135966) | .147456 / .144643 | .147141 / .144337 |
+| Standard OIDN display MAE / 255 vs Cycles 512 | 11.528 / 8.888 | 11.460 / 8.828 |
+| Resident GPU median ms | 4038.07 / 3960.34 | 4315.65 / 4151.76 |
+
+Three consecutive draws per resident session, previous session as
+baseline, no initialization, OIDN or file output. New ranges 3959-3973
+and 4136-4177 ms. Do not infer causality or a general speedup from this
+small cross-session difference. No shader change retained. Widening the
+primary sun screen to .94 increased DXR raw RMSE from .123957 to .124066
+with the atlas. A small panel proposal lifted window Y by only .000052.
+Bypassing emission clamping for primary or delta rays also failed to
+repair window Y. No scene exposure or light multiplier adjustment.
+
+Run tests/studio_blender_maps.py with bpy and tests/studio_diffuse_energy.py
+with both resident backends. The latter uses separate channels for surface
+emission and analytic illumination. At rho=.25 and .8 maximum absolute
+mean channel error was below .00004 on both APIs. This rules out a gross
+double count in that fixture only, not shared-emitter MIS errors. See
+[Veach ch. 9](https://graphics.stanford.edu/papers/veach_thesis/) and
+[pbrt](https://pbr-book.org/4ed/Light_Transport_I_Surface_Reflection/A_Better_Path_Tracer).
+No outside code imported. Source and issue check unchanged (#52/#32,
+sub1 #22 at 00155560).
+
+Diffuse-depth sensitivity at 128 spp (cumulative differences, not isolated
+path AOVs): desk Y at limits 0/1/2 was .093984/.110015/.116637 DXR and
+.094038/.109965/.116504 Vulkan vs Cycles .099179/.112764/.116440.
+The 2 minus 1 increment fell from .007625 to .006622 DXR and .007535
+to .006539 Vulkan vs .003676. The close total masks under-lighting at
+depth 0. Window depth 0 was .395976/.395770 vs .500472, whereas the
+2 minus 0 change was .256407/.256388 vs .256391. Investigate primary
+visibility and direct illumination before changing indirect energy.
