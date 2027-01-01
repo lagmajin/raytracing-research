@@ -211,3 +211,45 @@ Linear RGB RMSE against stored Cycles 1024 spp, then display MAE in
 
 Prefer auto for further experiments. Combined feedback slightly worsens
 linear error on both APIs. No equal-quality speedup inferred from one seed.
+
+## Wavefront traffic and shadow cost
+
+Same Classroom conditions as above. Run tools/studio_visibility.py with
+the scene, separate output directories, dxr or vulkan and base. Repeat
+with --stages for per-batch timestamps. Do not time beauty with that flag.
+Reference is 4264b11 with visibility off. No sample count or path depth change.
+[Laine et al.](https://research.nvidia.com/publication/2013-07_megakernels-considered-harmful-wavefront-path-tracing-gpus)
+motivate separating traversal and material costs. RTXPT unchanged on source
+check. No imported code. Sub1 main 63cb3cd5 and latest issue list checked,
+no new dependency pinned.
+
+The 31% rejection is relative to requests, not the fixed policy already
+rejecting about 22%. In separate initial six 16-spp batch probes before
+the change, shadow time was about 24-26 ms on DXR and 27-29 ms on Vulkan
+without thinning, versus 18-22 and 23-26 ms with auto. Light sampling and
+BSDF evaluation occur before rejection. The shadow dispatch still has
+queue costs. Ray counts do not measure lane occupancy or traversal cost.
+
+| Median ms, three full draws | DXR | Vulkan |
+|---|---:|---:|
+| Rebuilt reference | 5453.48 | 5124.32 |
+| Reuse live origin, fold depth into continuation write | 5417.15 | 5122.50 |
+| Plus atlas fetch sharing (DXR) or paired wrap coordinates (Vulkan) | 5302.74 | 4960.89 |
+
+Use the combined version. Origin reuse alone is inconclusive. Reordered
+queues reload by new pixel ID. The optimization reduces data movement
+around indirect queries, not BVH visits or the number of paths.
+Separate optimized timestamp runs, median stage totals in ms
+(intersection including primary / material including light sampling / shadow):
+DXR 1236.33 / 3312.56 / 813.08, Vulkan 1131.59 / 2881.61 / 907.63.
+No isolated RT core gain inferred. Runs were grouped, not randomized.
+The previous session's OFF times were lower, so recheck across loads.
+
+Linear HDR vs reference build: identical DXR, Vulkan 3400 differing pixels,
+RMSE 0.00000950 and max 0.00580931. Paired wrapping is equivalent for
+finite in-range tap indices, but shader compilation need not preserve FP32
+results bitwise. Exact source of the small differences remains unresolved.
+OIDN Standard PNG max channel difference 0 / 1 level. Against stored Cycles
+1024 spp HDR, RMSE before and after 0.113807 / 0.113801 respectively by API.
+Against Cycles 512 spp OIDN, display MAE 7.5620 / 7.5694 levels after.
+One scene and seed, no general speed or cross-engine parity guarantee.

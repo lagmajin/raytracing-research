@@ -81,6 +81,18 @@ vec3 studioTex(MaterialData m,vec2 uv) {
     if(dim.x==0) return vec3(1);
     vec2 p=fract(uv*m.uvTransform.xy+m.uvTransform.zw)*vec2(dim)-.5;
     vec2 f=fract(p);
+#if defined(WF_RGB8) && defined(WF_CLEAR_SHADOW)
+    // Each axis has just two tap coordinates. fract puts floor(p) in
+    // [-1, dim-1], so only the lower tap can underflow and only the
+    // upper tap can overflow, including for one-texel dimensions.
+    ivec2 lo=ivec2(floor(p)), hi=lo+1;
+    lo=mix(lo,dim-1,lessThan(lo,ivec2(0)));
+    hi=mix(hi,ivec2(0),greaterThanEqual(hi,dim));
+    uvec4 ids=uvec4(lo.x,hi.x,lo.x,hi.x)+uvec4(lo.y,lo.y,hi.y,hi.y)*uint(dim.x);
+    vec3 c[4];
+    for(uint j=0u;j<4u;++j) {
+        uint idx=ids[j];
+#else
     vec3 c[4];
     for(uint j=0u;j<4u;++j) {
         // fract bounds either bilinear tap to [-1, dimension].
@@ -90,6 +102,7 @@ vec3 studioTex(MaterialData m,vec2 uv) {
             q=mix(q,q-dim,greaterThanEqual(q,dim));
         } else q=wrapTexel(q,dim);
         uint idx=uint(q.y*dim.x+q.x);
+#endif
 #ifdef WF_RGB8
         c[j]=unpackUnorm4x8(floatBitsToUint(readTexel(m.textureOffset+idx/4u)[idx&3u])).xyz;
 #else

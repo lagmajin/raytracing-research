@@ -122,8 +122,8 @@ uint wfRaySlot(uint size,uint i,uint field) {
     uint fields=(wfFlags()&4u)!=0u ? 2u : 3u;
     return size+start*fields+field*min(width,size-start)+(i-start);
 }
-void wfSaveTaggedRay(uint size,uint i,V origin,V d,V beta,float pdf,float tag) {
-    wfStore(wfRaySlot(size,i,0u),F(origin,1));
+void wfSaveTaggedRay(uint size,uint i,V origin,V d,V beta,float pdf,float tag,float depthTag) {
+    wfStore(wfRaySlot(size,i,0u),F(origin,depthTag));
     if((wfFlags()&4u)!=0u) {
         // Throughput is nonnegative. Preserve position and MIS density in FP32.
         V b=min(beta,V(65504,65504,65504));
@@ -135,7 +135,7 @@ void wfSaveTaggedRay(uint size,uint i,V origin,V d,V beta,float pdf,float tag) {
     }
 }
 void wfSaveRay(uint size,uint i,V origin,V d,V beta,float pdf,bool delta) {
-    wfSaveTaggedRay(size,i,origin,d,beta,pdf,delta ? 1.0 : 0.0);
+    wfSaveTaggedRay(size,i,origin,d,beta,pdf,delta ? 1.0 : 0.0,1.0);
 }
 F wfDirection(uint size,uint i) {
     F d=wfLoad(wfRaySlot(size,i,1u));
@@ -2572,7 +2572,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             wfStore(wfRaySlot(size,i,0u),F(eyePos,1));
             wfStore(wfRaySlot(size,i,1u),F(rayDir,1));
         }
-        if(live) live=wfLoad(wfRaySlot(size,i,0u)).w>0.0;
+        // Reuse the live test load unless the local queue changes pixel IDs.
+        F inputOrigin=F(0,0,0,0);
+        if(live) {
+            inputOrigin=wfLoad(wfRaySlot(size,i,0u));
+            live=inputOrigin.w>0.0;
+        }
         if(live && bounce==1u && (wfResearch()&229376u)!=0u) {
             uint j=wfHistory(size,i);
             F proposal=wfLoad(j+2u*size);
@@ -2705,7 +2710,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
         F o=F(0,0,0,0), d=F(0,0,0,0), hit=F(0,0,0,0), attr=F(0,0,0,0);
         if(live) {
-            o=wfLoad(wfRaySlot(size,i,0u));
+            o=((WF_ROUTE==11 || WF_ROUTE==12) && bounce>0u && !worldQueue)
+                ? wfLoad(wfRaySlot(size,i,0u)) : inputOrigin;
             d=(bounce==0u ? wfLoad(wfRaySlot(size,i,1u)) : wfDirection(size,i));
             if(bounce>=2u && (options&4194304u)!=0u) {
                 uint a=earBase(size,i);
@@ -3470,7 +3476,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
             }
 #endif
-            wfStore(wfRaySlot(size,i,0u),F(0,0,0,0));
+            // Only terminated paths need to clear the live tag. Survivors
+            // publish their origin and diffuse depth in one store below.
 #ifdef WF_RECEIVER_GUIDE
             float emitterTag=1.0;
 #endif
@@ -4580,11 +4587,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     if(studio && kind!=0u && dot(offsetNormal,nextDir)>0.0) rayTag=2.0;
 #endif
                     wfSaveTaggedRay(size,i,p+offsetNormal*(dot(offsetNormal,nextDir)<0.0 ? -1e-5 : 1e-5),
-                        normalize(nextDir),beta,pdf,rayTag);
-                    if(diffuseLimit>=0.0) {
-                        uint slot=wfRaySlot(size,i,0u);
-                        wfStore(slot,F(wfLoad(slot).xyz,1.0+diffuseDepth));
-                    }
+                        normalize(nextDir),beta,pdf,rayTag,diffuseLimit>=0.0 ? 1.0+diffuseDepth : 1.0);
 #ifdef WF_RECEIVER_GUIDE
                     if(emitterTag>1.0) {
                         uint originSlot=wfRaySlot(size,i,0u);
@@ -4612,6 +4615,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     continuing=true;
                 }
             }
+            if(!continuing) wfStore(wfRaySlot(size,i,0u),F(0,0,0,0));
         }
     }
     if(fusedShadow && phase==1u) return;

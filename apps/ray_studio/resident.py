@@ -23,6 +23,8 @@ class Resident:
         self.film = self.proc = self.tmp = self.key = self.mapping = None
         self.camera = self.compute = None
         self.visibility = (None, False)
+        self.stage_ms = []
+        self.stage_timing = False
 
     def close(self):
         if self.compute is not None:
@@ -63,12 +65,17 @@ class Resident:
             self.proc.stdin.flush()
         logs = []
         for line in self.proc.stdout:
+            if self.stage_timing and line.startswith('studio_stages_ms='):
+                self.stage_ms.append(tuple(map(float,line.strip().split('=')[1].split(','))))
             if ' cuda_handle=' in line:
                 self.ready = dict((k,int(v)) for k,v in
                                   (t.split('=',1) for t in line.split() if t.startswith('cuda_')))
             if line.startswith('view_done gpu_ms='):
                 fields = dict(t.split('=',1) for t in line.split() if '=' in t)
                 self.gpu_ms += float(fields['gpu_ms'])
+                if self.stage_timing and 'intersect_ms' in fields:
+                    self.stage_ms.append(tuple(float(fields[k]) for k in
+                                               ('intersect_ms','material_ms','shadow_ms')))
                 if 'shadow_fast' in fields:
                     self.shadow_steps.append((int(fields['shadow_fast']),float(fields['gpu_ms'])))
                 self.raster_ms += float(fields.get('raster_ms',0))
@@ -86,9 +93,11 @@ class Resident:
 
     def begin(self,scene,opts,key,batch):
         visibility = (opts.get('visibility'), bool(opts.get('visibility_counts')))
-        if self.key==key and self.visibility==visibility and self.proc and self.proc.poll() is None:
+        timing = bool(opts.get('stage_timing'))
+        if self.key==key and self.visibility==visibility and self.stage_timing==timing and self.proc and self.proc.poll() is None:
             return
         self.close()
+        self.stage_timing = timing
         self.visibility = visibility
         if visibility[0] not in (None, '', 'distance', 'correct', 'both', 'early', 'neeat', 'combined',
                                  'tile', 'occlusion', 'auto', 'all') or (visibility[1] and not visibility[0]):
@@ -100,6 +109,7 @@ class Resident:
                             gpu_memory=opts.get('gpu_memory','original'),
                             seed=42,spp=batch,depth=int(opts['depth']),
                             profile=opts.get('profile','production'),route=opts.get('route','base'))
+        a.studio_timings = timing
         cmd,env = command(a,self.output,self.studio,inline=True)
         if opts.get('visibility'):
             if not self.studio or a.profile!='production' or a.route!='base':
@@ -193,6 +203,7 @@ class Resident:
             ahead = schedule.next_mode()
         self.ahead = ahead
         self.shadow_steps = []
+        self.stage_ms.clear()
         self.gpu_ms = self.raster_ms = 0.
         began = perf_counter()
         if pair or ahead:

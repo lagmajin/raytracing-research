@@ -159,10 +159,13 @@ float3 wfSurface(float4 a,float3 ray,float3 n,out float3 axis,out uint finish,ou
         glow=4*studioTex(m.textureLayer,uv+float2(.5,0));
         c=studioTex(m.textureLayer,uv);
         skin=props.b;
+#ifndef WF_CLEAR_SHADOW
         if(skin>0) c=lerp(c,studioTex(m.textureLayer,uv+.5),skin);
-#ifdef WF_CLEAR_SHADOW
-        if(skin==0.0) {
-            float3 extra=studioTex(m.textureLayer,uv+.5);
+#else
+        // Both branches need the fourth quadrant. Issue one fetch per lane.
+        float3 extra=studioTex(m.textureLayer,uv+.5);
+        if(skin>0) c=lerp(c,extra,skin);
+        else {
             // A reserved value outside the packed normal disk marks
             // Blender's constant-weight Diffuse/Glossy Mix Shader.
             if(extra.r>.999 && extra.g<.001 && ((extra.b>.01 && extra.b<.34) || (extra.b>.66 && extra.b<.99))) {

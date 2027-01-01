@@ -9,11 +9,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'apps/ray_studio'))
 from resident import Resident
 
 
-def measure(scene, output, api, variant):
+def measure(scene, output, api, variant, stages=False):
     counters = variant.endswith('-counts')
     mode = variant.removesuffix('-counts')
     opts = dict(backend=api, depth=5, visibility='' if mode == 'base' else mode,
-                visibility_counts=counters)
+                visibility_counts=counters, stage_timing=stages)
     renderer = Resident()
     try:
         renderer.begin(scene.resolve(), opts, (api, variant), 16)
@@ -29,6 +29,11 @@ def measure(scene, output, api, variant):
                 print(api, mode, 'requested, exact, stochastic', *totals.astype(np.int64), flush=True)
                 return
             times.append(renderer.gpu_ms)
+            if stages:
+                stages_ms = np.asarray(renderer.stage_ms)
+                if stages_ms.shape != (32,3) or not np.isfinite(stages_ms).all():
+                    raise ValueError(f'incomplete GPU timestamps: {stages_ms.shape}')
+                print(api, mode, 'intersection material shadow (ms)', *stages_ms.sum(axis=0), flush=True)
             if renderer.shadow_steps:
                 print(api, mode, '75% skip batches', sum(v for v,_ in renderer.shadow_steps),
                       '/',len(renderer.shadow_steps), flush=True)
@@ -43,6 +48,7 @@ def measure(scene, output, api, variant):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--stages', action='store_true', help='Instrumented run, use separate output from beauty timings')
     parser.add_argument('scene', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('api', choices=['dxr', 'vulkan'])
@@ -53,4 +59,4 @@ if __name__ == '__main__':
     args = parser.parse_args()
     args.output.mkdir(exist_ok=True, parents=True)
     for variant in args.variants:
-        measure(args.scene, args.output, args.api, variant)
+        measure(args.scene, args.output, args.api, variant, args.stages)
