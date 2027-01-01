@@ -19,10 +19,11 @@ static void check(OIDNDevice device) {
         throw std::runtime_error(message ? message : "OIDN error");
 }
 int main(int argc,char** argv) try {
-    if(argc!=7 && argc!=10)
-        throw std::runtime_error("usage: oidn_probe input.raw output.raw width height threads|cuda repeats [albedo.raw normal.raw cleanAux]");
+    const bool balanced=argc==8 && std::string(argv[7])=="balanced";
+    if(argc!=7 && argc!=10 && !balanced)
+        throw std::runtime_error("usage: oidn_probe input.raw output.raw width height threads|cuda repeats [balanced | albedo.raw normal.raw cleanAux]");
     const bool gpu=std::string(argv[5])=="cuda";
-    if(gpu && argc!=7) throw std::runtime_error("CUDA probe accepts color only");
+    if(gpu && argc==10) throw std::runtime_error("CUDA probe accepts color only");
     int w=std::stoi(argv[3]), h=std::stoi(argv[4]), threads=gpu ? 1 : std::stoi(argv[5]), repeats=std::stoi(argv[6]);
     if(w<1 || h<1 || threads<1 || repeats<1) throw std::runtime_error("invalid dimensions or repeats");
     std::vector<float> input(size_t(w)*h*3), output(input.size());
@@ -62,6 +63,7 @@ int main(int argc,char** argv) try {
         oidnSetSharedFilterImage(filter,"output",output.data(),OIDN_FORMAT_FLOAT3,w,h,0,0,0);
     }
     oidnSetFilterBool(filter,"hdr",true);
+    if(balanced) oidnSetFilterInt(filter,"quality",OIDN_QUALITY_BALANCED);
     if(argc==10) {
         oidnSetSharedFilterImage(filter,"albedo",albedo.data(),OIDN_FORMAT_FLOAT3,w,h,0,0,0);
         oidnSetSharedFilterImage(filter,"normal",normal.data(),OIDN_FORMAT_FLOAT3,w,h,0,0,0);

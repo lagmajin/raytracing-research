@@ -878,3 +878,57 @@ ranges limit attribution. Retained for quality, no general speed claim.
 Daylight numerical tests and standalone Blender map/metadata checks passed.
 No new relevant source update at the study boundary (#52/#32 and sub1 #22
 at 00155560). No imported external code or ledger advance.
+
+## Preserve strokes and reduce daylight error
+
+Classroom at 1920x1080, 512 spp, RTX 4070 Ti, same flat lighting, clamp,
+camera, Standard display and 16-sample batches as above. Baseline here
+includes the previously uncommitted stroke fix. The old 5x5 geometry-only
+filter treated letters as coplanar noise. Fade ordinary smoothing out by
+8 samples and use symmetric luminance differences below that. Preserve
+the dominant-sample branch. In a second change test the brightness ratio
+before fetching neighbor guides when ordinary smoothing is inactive.
+With just that optimization the two 512 spp raw PFM files were each
+byte-identical to their respective stroke-preserving baselines. No separate
+timestamp for this kernel, so fewer logical loads do not prove a speedup.
+Related reading on GPU stencil costs: [SVGF schedules](https://jcgt.org/published/0015/01/02/).
+
+Use distance to the nearest point of the exported opening, normalized by
+its half-extents product. Increase the sun proposal around the aperture,
+vary it continuously on secondary paths and retain uniform support.
+The primary switch at .96 is heuristic and can introduce a transition
+under sample clamping. This uses the largest tagged portal, not exact
+visibility or a full [portal-masked sampler](https://www.benedikt-bitterli.me/pmems.html).
+Reject diffuse continuations sent through the unperturbed surface by a
+bump normal. This is not a full correction for shading-normal transport.
+Broad primary sun sampling was rejected: 64 spp DXR desk Y .162182 and
+RMSE .154460. The tighter opening screen gave .127661 and .134752.
+No named materials or camera-specific adjustments. No external code copied.
+
+| 512 spp metric | DXR before / after | Vulkan before / after |
+|---|---|---|
+| Raw linear RMSE vs independent Cycles 1024 | .136511 / .126785 | .136415 / .126677 |
+| Window Y (Cycles 512 .756382) | .637586 / .655011 | .637339 / .654776 |
+| Desk Y (Cycles .116366) | .127634 / .127588 | .127440 / .127430 |
+| Ceiling Y (Cycles .135966) | .147439 / .147456 | .147131 / .147141 |
+| OIDN board MAE vs Cycles 512 OIDN | 10.959 / 10.950 | 10.867 / 10.862 |
+| Resident GPU ms, three runs before | 4106.88,4211.58,4195.68 | 4491.46,4448.39,4412.00 |
+| Resident GPU ms, three runs after | 4037.88,4038.07,4040.62 | 4278.30,4315.65,4365.41 |
+
+Times exclude init, transfer, OIDN and saving. Consecutive groups, not
+interleaved trials. Board region x625:1475 y248:663. At 128 spp the
+desk increment from diffuse limit 0 to 2 was .025886 DXR and .025693
+Vulkan, still above Cycles .017261. Previous .025926 and .025696.
+This is not a meaningful fix for the secondary excess. Window increments
+.258442 and .258406 vs .256391. The direct component is still low.
+
+Optional final argument balanced on tools/oidn_probe.cpp with color only,
+CUDA OIDN 2.5.1. Keep the default unchanged. On identical 512 spp HDR
+inputs the nine warm medians including upload and download were 18.65 to
+14.75 ms (DXR output) and 18.35 to 15.14 ms (Vulkan output).
+Horizontal absolute luma differences on the lettering strip x705:1420
+y318:367 and wooden chair region x1150:1310 y684:750 were 8.582/3.248
+before and 8.584/3.227 balanced on DXR, 8.535/3.156 and 8.536/3.154
+on Vulkan. These measure contrast, not legibility or texture fidelity.
+Single scene; no general quality guarantee. Daylight tests passed.
+Issue/source check unchanged (#52/#32, sub1 #22 at 00155560).

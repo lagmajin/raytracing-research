@@ -1751,24 +1751,33 @@ F studioResolve(uint i,uint size,WF_DIM dim,uint studioBase,uint samples) {
             int x=int(xy.x)+dx,y=int(xy.y)+dy;
             if(x<0 || y<0 || x>=int(dim.x) || y>=int(dim.y) || (dx==0 && dy==0)) continue;
             uint j=uint(y)*dim.x+uint(x);
-            F h=resolveGuide(j,size);
-            if(h.w<=0.0) continue;
-            float similarity=sfClamp(10.0*dot(g.xyz,h.xyz)-9.0);
             F neighbor=queueMean(j);
             V other=neighbor.xyz;
             float yo=signalY(other);
-            if(abs(h.w-g.w)>.035*min(h.w,g.w)) similarity=0.0;
+            // At eight or more samples only the outlier branch can
+            // transfer energy. Reject the pair before fetching guides.
+            float peak=max(yc,yo);
+            bool extreme=peak>0.0 && peak>8.0*min(yc,yo);
+            if(samples>=8u && !extreme) continue;
+            F h=resolveGuide(j,size);
+            if(h.w<=0.0) continue;
+            float similarity=0.0;
+            if(samples<8u && abs(h.w-g.w)<=.035*min(h.w,g.w))
+                similarity=sfClamp(10.0*dot(g.xyz,h.xyz)-9.0);
+            // Coplanar strokes are not noise. Fade ordinary smoothing as
+            // samples accumulate and reject high-contrast pairs even at low
+            // spp. Keep both weights symmetric for reciprocal flux.
+            float gap=(yc-yo)/(.002+yc+yo);
+            similarity*=sfClamp((8.0-float(samples))/8.0)/(1.0+32.0*gap*gap);
             // Test the brighter endpoint identically at both ends of each edge.
             // One dominant sample has M2 close to N*(N-1)*mean^2.
-            float peak=max(yc,yo);
-            if(peak>0.0 && peak>8.0*min(yc,yo)) {
+            if(extreme) {
                 F bright=yc>yo ? center : neighbor;
                 V m2=queueMoments(yc>yo ? i : j,size).xyz;
                 float denom=bright.w*(bright.w-1.0)*dot(bright.xyz,bright.xyz);
                 float dominance=dot(m2,V(1,1,1))/max(denom,1e-18);
                 similarity=max(similarity,sfClamp((dominance-.65)*4.0));
             }
-            float gap=(yc-yo)/(.002+yc+yo);
             flux+=(other-center.xyz)*(similarity*((1.0/24.0)/(1.0+.1*gap*gap)));
         }
         center.xyz+=flux;
@@ -3646,7 +3655,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         if(lamp.w==4.0 && dot(cross(wfLoad(leader+1u).xyz,wfLoad(leader+2u).xyz),toLamp)<0.0)
                                             mass=0.0;
                                     }
-                                    if(bounce>0u && lightCount>=7u) {
+                                    // Favor directional sources on surfaces near an opening.
+                                    // Projected size affects the proposal only, not visibility.
+                                    V extent=V(wfLoad(studioBase+18u).w,wfLoad(studioBase+19u).w,wfLoad(studioBase+22u).w);
+                                    V apertureCenter=V(wfLoad(studioBase+11u).w,wfLoad(studioBase+14u).w,wfLoad(studioBase+15u).w);
+                                    V delta=max(abs(apertureCenter-org)-extent,V(0,0,0));
+                                    float r2=dot(extent,extent.yzx);
+                                    float nearWindow=r2/max(1e-8,r2+dot(delta,delta));
+                                    if(lightCount>=7u && (bounce>0u || (nearWindow>.96 && wfLoad(studioBase+26u).w>0.0))) {
                                         float sun=wfLoad(studioBase+26u).w;
                                         dominant=uint(max(0.0,sun-1.0));
                                         mass=0.0;
@@ -3654,7 +3670,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                             V sunDir=wfLoad(studioBase+1u+4u*dominant).xyz;
                                             // Prefer sun-facing diffuse vertices, with a uniform tail.
                                             float cosine=max(0.0,dot(n,sunDir));
-                                            mass=finish==0u ? .8125*sqrt(cosine) : .125;
+                                            mass=finish==0u ? (.125+.75*nearWindow*nearWindow)*sqrt(cosine) : .125;
+                                            if(bounce==0u) mass=.625*sqrt(cosine);
                                         }
                                     }
                                     k=pick<mass ? dominant : min(lightCount-1u,uint(max(0.0,pick-mass)*float(lightCount)/(1.0-mass)));
@@ -4287,6 +4304,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
 #endif
                 // Preserve local emission and next event estimation at the limit.
+                // A perturbed diffuse normal cannot send reflection through
+                // the opposite side of the original surface.
+                if(studio && kind==0u && finish==0u && skin==0.0 && dot(nextDir,offsetNormal)<=0.0)
+                    beta=V(0,0,0);
                 if(diffuseLimit>=0.0 && kind==0u && finish==0u) diffuseDepth+=1.0;
                 if(!last && max(beta.x,max(beta.y,beta.z))>0.0) {
 #ifdef WF_TERMINAL_AUDIT
