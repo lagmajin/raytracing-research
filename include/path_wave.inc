@@ -782,7 +782,6 @@ float wfProjectedQuad(V center,V u,V v,V n,inout float x,inout float y) {
     y=min(.99999994,loY+(strip ? (alongU ? 1.0 : .25) : .25)*y);
     return density;
 }
-#ifdef WF_SOLID_RECT
 // In coordinates divided by plane distance the area element subtends
 // dx dy / (1+x*x+y*y)^(3/2). Integrate first in y, then in x. A zero
 // return selects the original uniform-area estimator before either draw.
@@ -814,7 +813,6 @@ float wfSolidRect(V center,V edgeU,V edgeV,inout float u,inout float v) {
     v=sfClamp((y-y0)/height);
     return omega;
 }
-#endif
 float wfTreeScore(uint j,uint rootIndex,V p,V n,out float child) {
     F c,face;
     float radius2;
@@ -3582,10 +3580,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     uint dominant=uint(max(0.0,slot-1.0));
                                     float mass=0.0;
                                     if(bounce==0u && slot>0.0 && dominant<lightCount) {
-                                        V toLamp=wfLoad(studioBase+1u+4u*dominant).xyz-org;
+                                        uint leader=studioBase+1u+4u*dominant;
+                                        F lamp=wfLoad(leader);
+                                        V toLamp=lamp.xyz-org;
                                         V wi=toLamp/sqrt(max(dot(toLamp,toLamp),1e-12));
                                         float facing=finish==0u ? dot(n,wi) : 3.14159265*wfMixturePdf(n,axis,-d.xyz,wi,tint,finish,rough,guide);
                                         mass=.09375+.25*clamp(facing,0.0,1.0);
+                                        // Use the flat conditional PMF on the emitting side of
+                                        // shadowless panels. No change to their radiance.
+                                        if(lamp.w==4.0 && dot(cross(wfLoad(leader+1u).xyz,wfLoad(leader+2u).xyz),toLamp)<0.0)
+                                            mass=0.0;
                                     }
                                     if(bounce>0u && lightCount>=7u) {
                                         float sun=wfLoad(studioBase+26u).w;
@@ -3634,31 +3638,31 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 bool clearLamp=center.w>=4.0;
                                 if(clearLamp) center.w-=4.0;
                                 V Uaxis=wfLoad(j+1u).xyz,Vaxis=wfLoad(j+2u).xyz;
+                                // A one-sided panel seen from behind contributes zero for
+                                // every point on it. Leave the single-draw accumulator empty.
+                                if(daylight && center.w==0.0 && dot(cross(Uaxis,Vaxis),center.xyz-org)>1e-5)
+                                    continue;
                                 float smoothing=center.w==1.0 ? Uaxis.x : 0.0;
                                 if(center.w==1.0) Uaxis=V(0,0,0);
                                 float areaDensity=1.0;
-#ifdef WF_SOLID_RECT
                                 float omega=0.0;
-                                if(center.w==0.0 && WF_ROUTE!=17)
-                                    omega=wfSolidRect(center.xyz-org,Uaxis,Vaxis,u,v);
-#endif
-                                // Never compose two different inverse maps for the same draw.
 #ifdef WF_SOLID_RECT
-                                if(WF_ROUTE==17 && center.w==0.0 && finish==0u)
+                                bool useSolid=WF_ROUTE!=17;
 #else
-                                if((WF_ROUTE==17 || (daylight && !clearLamp)) && center.w==0.0 && finish==0u)
+                                bool useSolid=daylight && !clearLamp && finish==0u && WF_ROUTE!=17;
 #endif
+                                if(useSolid && center.w==0.0)
+                                    omega=wfSolidRect(center.xyz-org,Uaxis,Vaxis,u,v);
+                                if(WF_ROUTE==17 && center.w==0.0 && finish==0u)
                                     areaDensity=wfProjectedQuad(center.xyz-org,Uaxis,Vaxis,n,u,v);
                                 dir=center.xyz+(u-.5)*Uaxis+(v-.5)*Vaxis-org;
                                 dist=max(1e-6,length(dir)); dir/=dist;
                                 float factor=center.w>0. ? 1. : max(0.,dot(cross(Uaxis,Vaxis),-dir));
                                 F flux=wfLoad(j+3u);
                                 float attenuation=factor/(dist*dist)/areaDensity;
-#ifdef WF_SOLID_RECT
                                 // Cosine and inverse square cancel against the
                                 // area density. The tree probability stays separate.
                                 if(omega>0.0) attenuation=omega;
-#endif
                                 if(center.w==2.0) {
                                     // Irradiance on a plane normal to the sun. Projected
                                     // cap density is cos(theta)/(pi*sin(radius)^2).

@@ -32,9 +32,91 @@ export is needed. No change to the sun's strength, exposure or color.
   image-driven bump are baked as described below. The sampled desk surfaces use
   diffuse closures, so no extra specular coat was added.
 
+### Shadowless rectangle ablation (supersedes the projected guide below)
+
+Reproduce with Blender 4.3 bpy Python and a second Python with OpenEXR and numpy.
+Use an expendable output file. The script does not save the blend.
+
+```
+python experiments/renderer-performance/cycles_area_probe.py main.blend scratch.exr exterior_fillLight /path/to/exr-python
+```
+
+Classroom, RTX 4070 Ti, 1920x1080, OptiX 32 spp, 5 bounces, no adaptive
+sampling or denoising. Mean linear Y over the entire target light group,
+including indirect paths. Each row independently starts from the original
+light with tree off, shadow off, MIS off, direct/indirect limits 5.5/3.
+The sensitivity runs are separate from the existing 512 spp image reference.
+
+|Change|Target Y|Whole image Y|
+|---|---:|---:|
+|None|.000391135|.225689|
+|Rotate 180 degrees about local X|.236938|.462235|
+|Enable shadows|.000391135|.225689|
+|Enable lamp MIS|.00511408|.230396|
+|Enable tree|.00342483|.255760|
+|Half power|.000391131|.225689|
+|Remove limits|.06268588|.325328|
+|Half power without limits|.03134294|.293985|
+
+The cross product of exported edges points along local -Z, approximately
+(.73058, 0, .68283). Reversing it raises positive coverage from .155%
+to 96.0%. Keep the original. At full spread the red radiance is
+1963.49536 / (pi * .75 * 8.3) = 100.402 in the exporter convention.
+The matching unclipped response to halving power checks linearity, not
+absolute calibration. Shadow suppression does not imply two-sided emission.
+[Cycles NEE](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/integrator/shade_surface.h#L338-L344)
+uses the PDF and MIS weight before accumulation. Toggling lamp MIS changes
+path eligibility too. These finite-sample differences do not establish an
+unbiased MIS error. No MIS toggle or compensating gain was forced.
+
+For primary receivers on the emitting side of a dominant shadowless panel,
+omit the additional center-based selection bonus. This restores the flat
+conditional lamp proposal there without dropping support. Elsewhere retain
+the old proposal to avoid changing the clipped response of other lights.
+For diffuse shadow-casting rectangles reuse the existing solid-angle inverse
+map in place of repeated polygon integrations. Small, skewed, grazing or
+degenerate cases fall back to uniform area. Route 17 remains independent.
+See [Urena et al.](https://www.ugr.es/~curena/publ/2013-egsr/).
+No external implementation was imported.
+
+Studio 48 spp depth 5 with the window guide. The old lamp 10 values below
+become .057706 / .00037455 DXR and .057524 / .00037447 Vulkan. Thus
+clipping removes about 99.35% versus Cycles 99.38%. The remaining relative
+difference in clipped energy is about -4.3% instead of +72%. The unclipped
+estimate is still low and very sparse. The full image direct Y is .120303 /
+.120672. No claim of recovered physical power or full direct-light parity.
+
+Against the same 512 spp Cycles image, linear RGB RMSE .145036 to .143846
+DXR, .145012 to .143846 Vulkan. Display MAE in 8-bit levels 17.591 to
+17.484 and 17.298 to 17.199. Window upper signed P99 .34933 to .33643
+DXR, but whole-image absolute Y P99.9 rose slightly from 1.23206 to 1.23237.
+Solid angle alone gave .144035 / .144034 RMSE. Four paired runs against
+a77f312, alternating order, no dropped runs, GPU dispatch/workload ms
+excluding startup and saving. Median DXR 472.165 to 485.619, Vulkan
+504.267 to 516.625. Keep the guide optional.
+
+The final variant additionally rejects back-facing rectangles in the
+single-draw daylight loop. For normal N = U cross V, N dot (C + uU + vV - P)
+is independent of u,v in exact arithmetic. A small dead band around zero
+avoids some near-plane cases but is not a floating-point error proof.
+The full-HD beauty PFM files matched the preceding variant byte for byte
+on each API. Lamp-layer diagnostics above preceded the early out.
+The independent FP64 quadrature test checks solid angle and moments, not
+shader rounding. A second AB/BA series vs the same original follows.
+
+|API|Original ms|Final ms|Median original / final ms|
+|---|---|---|---|
+|DXR|613.679 469.247 503.062 473.481|480.122 501.814 451.175 484.019|488.272 / 482.071|
+|Vulkan|533.107 472.161 534.071 535.295|538.591 530.701 509.377 503.044|533.589 / 520.039|
+
+Each API won only two pairs. The small median reductions are within the
+observed variation. Do not enable the guide globally based on these timings.
+The updated lighting research issue 52 concerns monthly sky transfer, not
+this panel. No new sub1 main revision beyond a2a0546 was seen.
+
 ### Projected rectangles and first-draw telemetry
 
-The opt-in window guide now uses the existing clipped spherical polygon
+The previous opt-in window guide used the existing clipped spherical polygon
 integrator on both APIs for diffuse receivers of shadow-casting rectangles.
 It approximates projected solid angle by a piecewise uniform distribution.
 An aspect ratio of at least 4 uses two cuts on the longer axis (three polygon

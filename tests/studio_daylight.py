@@ -69,6 +69,29 @@ def check_strips():
         np.testing.assert_allclose(np.mean(uv/density, axis=1), .5, atol=.01)
 
 
+def check_solid_angle():
+    """Check the inverse map against independent area quadrature in FP64."""
+    t, w = np.polynomial.legendre.leggauss(96)
+    u, v = (t[:, None]+1)/2, (t[None, :]+1)/2
+    weights = w[:, None]*w[None, :]/4
+    for x0, x1, y0, y1, z in [(-1, 1, -1, 1, 1), (-.3, .45, -4, 4, .8),
+                                (1, 3, -2, -.1, 1), (-4, -1, .2, 3, 2)]:
+        a, b = (h/np.hypot(z, h) for h in (y0, y1))
+        lo, hi = (np.arcsin(b*q)-np.arcsin(a*q)
+                  for q in (x0/np.hypot(z, x0), x1/np.hypot(z, x1)))
+        phi = lo+u*(hi-lo)
+        q = np.sin(phi)/np.hypot(b-a*np.cos(phi), a*np.sin(phi))
+        x = z*q/np.sqrt(1-q*q)
+        k = z*z+x*x
+        h = (1-v)*y0/np.sqrt(k+y0*y0)+v*y1/np.sqrt(k+y1*y1)
+        y = h*np.sqrt(k/(1-h*h))
+        X, Y = x0+u*(x1-x0), y0+v*(y1-y0)
+        jac = z*(x1-x0)*(y1-y0)/(z*z+X*X+Y*Y)**1.5
+        for f in (lambda x, y: 1, lambda x, y: x, lambda x, y: y*y):
+            np.testing.assert_allclose((hi-lo)*np.sum(weights*f(x, y)),
+                                       np.sum(weights*jac*f(X, Y)), atol=1e-10)
+
+
 if __name__ == '__main__':
     check_window()
     check_window(.375, True)
@@ -76,4 +99,5 @@ if __name__ == '__main__':
         check_window(.375, True, sky)
     check_lamps()
     check_strips()
+    check_solid_angle()
     print('Window and discrete lamp mixtures verified before clamping')
