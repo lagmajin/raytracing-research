@@ -1532,6 +1532,11 @@ public:
         std::cout<<" partition="<<sampling_.studioPartition<<" wave_ops="<<sampling_.studioWave
                  <<" sync2="<<sampling_.studioSync<<" wide="<<sampling_.studioWide;
     }
+    void observeShadow(double ms) {
+        if(!sequence_.tuneShadow) return;
+        std::cout<<" shadow_fast="<<sequence_.fastShadow(sampleFrame_);
+        sequence_.observeShadow(sampleFrame_,ms);
+    }
     double elapsedMs(uint32_t beginIndex, uint32_t endIndex) const {
         if((stagePending_ || beginIndex==3 || (beginIndex==2 && sampling_.pathWave)) && sampling_.studioBudget) {
             VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
@@ -4321,6 +4326,7 @@ void render(Scene& scene, rt::SceneUpload& upload, std::vector<Vertex> vertices,
             const double raster=timestampValidBits ? rayQueryPass->elapsedMs(2,3) : 0;
             const double shading=timestampValidBits ? rayQueryPass->elapsedMs(3,4) : 0;
             std::cout<<"view_done gpu_ms="<<raster+shading<<" wall_ms="<<wall<<" raster_ms="<<raster;
+            rayQueryPass->observeShadow(shading);
             if(napEnabled) {
                 // Back off quickly after a shorter draw. Ignore startup timing.
                 const int target=static_cast<int>(std::clamp((raster+shading)*0.65,0.0,6.0));

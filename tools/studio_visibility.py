@@ -29,6 +29,9 @@ def measure(scene, output, api, variant):
                 print(api, mode, 'requested, exact, stochastic', *totals.astype(np.int64), flush=True)
                 return
             times.append(renderer.gpu_ms)
+            if renderer.shadow_steps:
+                print(api, mode, '75% skip batches', sum(v for v,_ in renderer.shadow_steps),
+                      '/',len(renderer.shadow_steps), flush=True)
             if index == 0:
                 with (output / (api+mode+'.pfm')).open('wb') as stream:
                     stream.write(f'PF\n{rgb.shape[1]} {rgb.shape[0]}\n-1.0\n'.encode())
@@ -45,7 +48,8 @@ if __name__ == '__main__':
     parser.add_argument('api', choices=['dxr', 'vulkan'])
     parser.add_argument('variants', nargs='+', choices=['base','distance','correct','both',
                                                         'distance-counts','correct-counts','both-counts',
-                                                        'early','neeat','combined','early-counts','neeat-counts','combined-counts'])
+                                                        'early','neeat','combined','early-counts','neeat-counts','combined-counts',
+                                                        'tile','occlusion','auto','all','tile-counts','occlusion-counts','auto-counts','all-counts'])
     args = parser.parse_args()
     args.output.mkdir(exist_ok=True, parents=True)
     for variant in args.variants:

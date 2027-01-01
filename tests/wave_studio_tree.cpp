@@ -3,7 +3,27 @@
 #include <cassert>
 #include <iostream>
 
+static void testShadowSchedule() {
+    wave_studio::Sequence seq(0);
+    seq.tuneShadow=true;
+    // Alternating order balances probe batches, a single spike cannot win.
+    for(unsigned i=0;i<6;++i) {
+        const bool fast=i==1 || i==2 || i==5;
+        assert(seq.fastShadow(i)==fast);
+        seq.observeShadow(i,i==2?500.0:fast?96.0:100.0);
+    }
+    assert(seq.fastShadow(6) && seq.fastShadow(23));
+    for(unsigned i=24;i<30;++i)
+        seq.observeShadow(i,seq.fastShadow(i)?99.0:100.0);
+    assert(!seq.fastShadow(30)); // 1% is below hysteresis
+    for(unsigned i=0;i<6;++i)
+        seq.observeShadow(i,i==3?0.0:seq.fastShadow(i)?60.0:100.0);
+    assert(!seq.fastShadow(6)); // invalid timing keeps the conservative choice
+    for(unsigned i=0;i<64;++i) assert(((seq.word(i)>>8)&63u)==i);
+}
+
 int main() {
+    testShadowSchedule();
     const std::vector<std::string> names={"mapStudio0","mapStudio192","mapn4","mapStudio","mapStudio8x"};
     for(size_t i=0;i<=names.size();++i) assert(wave_studio::atlasMaterial(names,i)==(i<2));
     assert(wave_studio::atlasMaterial({"skyStudio0"},0,"skyStudio"));

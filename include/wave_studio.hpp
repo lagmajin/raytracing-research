@@ -432,6 +432,27 @@ inline unsigned scratch(unsigned f) {
 // Local static-view sequences. The high bits of the sample word are
 // represented exactly by the Vulkan float push constant (at most 24 bits).
 struct Sequence {
+    // Counterbalanced probes use real progressive batches, never pilot images.
+    bool tuneShadow=false, aggressive=false;
+    double shadowCosts[2][3]{};
+    bool fastShadow(unsigned frame) const {
+        unsigned j=frame%24;
+        return tuneShadow && (j<6 ? j==1 || j==2 || j==5 : aggressive);
+    }
+    void observeShadow(unsigned frame,double ms) {
+        if(!tuneShadow) return;
+        unsigned j=frame%24;
+        if(j==0) aggressive=false;
+        if(j>=6) return;
+        shadowCosts[fastShadow(frame)?1:0][j/2]=ms;
+        if(j==5) {
+            for(auto& row:shadowCosts) {
+                for(double t:row) if(!(t>0 && std::isfinite(t))) return;
+                std::sort(row,row+3);
+            }
+            aggressive=shadowCosts[1][1]<.985*shadowCosts[0][1];
+        }
+    }
     unsigned count=1, tag=0, planes=0;
     bool sparseGI=false, repeatStatic=false;
     uint64_t sparseBytes(uint64_t pixels) const {
@@ -553,11 +574,13 @@ struct Sequence {
         if(const char* vis=std::getenv("RT_STUDIO_VISIBILITY"); vis && (flags&512u)) {
             const std::string mode(vis);
             unsigned code=mode=="distance"?1:mode=="correct"?2:mode=="both"?3:
-                          mode=="early"?5:mode=="neeat"?6:mode=="combined"?7:0;
+                          mode=="early"?5:mode=="neeat"?6:mode=="combined"?7:
+                          mode=="tile"?8:mode=="occlusion"?9:mode=="auto"?10:mode=="all"?12:0;
             if(!code || count!=1 || planes!=1 || tag!=(1048576u|262144u) ||
                (flags&~4096u)!=(2048u|512u|16u) || std::getenv("RT_STUDIO_LIGHT_LAYERS"))
                 throw std::runtime_error("Visibility study requires native single-frame Studio indirect beauty and a valid mode");
-            tag|=65536u|131072u|((code&1u)<<15)|((code&2u)<<18)|((code&4u)<<19);
+            tuneShadow=code==10 || code==12;
+            tag|=65536u|131072u|((code&1u)<<15)|((code&2u)<<18)|((code&4u)<<19)|((code&8u)<<19);
             planes+=(code==2 || code>=5)?1:2;
             if(std::getenv("RT_STUDIO_VIS_COUNTS")) { tag|=8388608u; ++planes; }
         } else if((tag&1245184u)==1245184u)
@@ -578,7 +601,7 @@ struct Sequence {
     unsigned resolvePasses(unsigned frame) const {
         return finalOnly && frame+1<count ? 1u : 2u;
     }
-    unsigned word(unsigned frame) const { return repeatStatic ? 0u : tag|(frame<<8); }
+    unsigned word(unsigned frame) const { return repeatStatic ? 0u : tag|(frame<<8)|(fastShadow(frame)?32768u:0u); }
 };
 inline void saveLayers(const char* path,const void* pixels,uint64_t length) {
     std::ofstream file(std::string(path)+".layers",std::ios::binary);

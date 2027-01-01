@@ -267,11 +267,13 @@ uint studioRawWord() {
 }
 // Preserve the full service frame number in bits 8..13.
 uint visibilityMode(uint w) {
-    return (w&1245184u)==1245184u ? ((w>>15u)&1u)|((w>>18u)&2u)|((w>>19u)&4u) : 0u;
+    return (w&1245184u)==1245184u ? ((w>>15u)&1u)|((w>>18u)&2u)|((w>>19u)&12u) : 0u;
 }
+bool temporalLamp(uint mode){return mode>=6u && mode!=10u && mode!=11u;}
+bool fastTicket(uint mode){return mode==11u || mode==13u;}
 uint studioWord() {
     uint w=studioRawWord();
-    return visibilityMode(w)!=0u ? w&~(65536u|131072u|32768u|524288u|8388608u|2097152u) : w;
+    return visibilityMode(w)!=0u ? w&~(65536u|131072u|32768u|524288u|8388608u|6291456u) : w;
 }
 uint earBase(uint size,uint i) {
     return wfHistory(size,i)+(((studioWord()&2097152u)!=0u ? 3u :
@@ -2842,17 +2844,27 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     float ticket=wfLoad(5u*size+i).w;
                     V tr=wfNativeShadow(o.xyz,direction,o.w,studioBase,wfFiberThreshold(i,sampleNo,bounce));
                     V lit=wfLimitStudio(tr*flux.xyz,studioBase,studio,bounce,wfNorm,true);
-                    if(bounce==0u && visMode>=6u) {
+                    if(bounce==0u && temporalLamp(visMode)) {
                         // A decaying per-pixel champion. Feedback is from a
                         // completed shadow query, never the current proposal.
                         uint addr=wfHistory(size,i)+size;
                         F old=wfLoad(addr);
                         float score=dot(lit,V(.2126,.7152,.0722))*wfNorm;
                         float retained=old.y*(ticket==old.x ? .5 : .875);
-                        wfStore(addr,score>retained ? F(ticket,score,0,0) : F(old.x,retained,0,0));
+                        bool replaceLamp=score>retained;
+                        F nextLamp=replaceLamp ? F(ticket,score,0,0) : F(old.x,retained,0,0);
+                        if(visMode==9u || visMode>=12u) {
+                            // Decayed visible and tested counts stay with the lamp.
+                            if(nextLamp.x==old.x) nextLamp.zw=.9375*old.zw;
+                            if(ticket==nextLamp.x) {
+                                nextLamp.z+=max(tr.x,max(tr.y,tr.z))>0.0 ? 1.0 : 0.0;
+                                nextLamp.w+=1.0;
+                            }
+                        }
+                        wfStore(addr,nextLamp);
                     }
                     if(max(tr.x,max(tr.y,tr.z))>0.0)
-                        wfAdd(size,i,ticket<0.0 ? 2.0*lit : flux.w*lit,bounce,0.0);
+                        wfAdd(size,i,ticket<0.0 ? (fastTicket(visMode)?4.0:2.0)*lit : flux.w*lit,bounce,0.0);
                     return;
                 }
                 if(visMode!=0u && studio) {
@@ -3866,11 +3878,23 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     // even when their preferred lamps coincide.
                                     float adapt=0.0;
                                     uint learned=0u;
-                                    if(visMode>=6u && bounce==0u) {
-                                        F prior=wfLoad(wfHistory(size,i)+size);
+                                    if(temporalLamp(visMode) && bounce==0u) {
+                                        uint peer=i;
+                                        if(visMode>=8u) {
+                                            // One common donor per 8x8 tile. Odd stride
+                                            // visits all 64 slots; read before shadow writes.
+                                            uint width=wfDimensions().x;
+                                            uint x=(i%width)&~7u,y=(i/width)&~7u;
+                                            uint slotId=(sampleNo*37u+(x>>3u)*13u+(y>>3u)*7u)&63u;
+                                            uint px=x+(slotId&7u),py=y+(slotId>>3u);
+                                            if(px<width && py<wfDimensions().y) peer=py*width+px;
+                                        }
+                                        F prior=wfLoad(wfHistory(size,peer)+size);
                                         if(prior.x>=1.0 && prior.x<=float(lightCount) && prior.y>0.0) {
                                             learned=uint(prior.x)-1u;
                                             adapt=.25*prior.y/(prior.y+.05);
+                                            if(visMode==9u || visMode>=12u)
+                                                adapt*=(prior.z+1.0)/(prior.w+2.0);
                                             uint coin=wfSeed(i)^sampleNo*0xeb44accbu^0x59867f49u;
                                             pick=wfRand(coin);
                                         }
@@ -4114,10 +4138,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 // rejected lanes. Correct after limiting in phase 2.
                                 float ticket=float(k+1u);
                                 bool diagnostic=(studioRawWord()&8388608u)!=0u;
-                                if((visMode&1u)!=0u && bounce>0u &&
+                                if((visMode==5u || visMode==7u || visMode>=10u) && bounce>0u &&
                                    max(energy.x,max(energy.y,energy.z))*wfNorm<.04) {
                                     uint coin=wfSeed(i)^sampleNo*0xe643a473u^bounce*0x1b873593u^0x83d2e39bu;
-                                    live=wfRand(coin)>=.5;
+                                    live=wfRand(coin)>=(fastTicket(visMode)?.75:.5);
                                     ticket=-ticket;
                                 }
                                 if(diagnostic) wfAcc(wfHistory(size,i)+2u*size,V(1,0,live?0.0:1.0));

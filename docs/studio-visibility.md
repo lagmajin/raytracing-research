@@ -140,3 +140,74 @@ Keep early as a selectable optimization on both APIs. The grouped
 Vulkan difference was negligible. Do not change production defaults
 from one stationary scene. Issues #52/#32 and sub1 #22/#10 unchanged,
 sub1 63cb3cd5 remains unrelated. No upstream code incorporated.
+
+## Tile feedback and measured queue thinning
+
+Run tools/studio_visibility.py as above with variants
+`early auto tile occlusion all base auto-counts occlusion-counts all-counts`.
+The comparison target is the fixed 50% thinning variant early. All new
+modes are opt-in on both APIs and use the same one extra float4 per
+pixel as the preceding feedback experiment. No scene-specific constants.
+
+- Tile reads one previous champion for the entire 8x8 tile. A stride of
+  37 modulo 64 rotates the donor across samples. Out-of-frame donors
+  fall back to the requesting pixel. The primary shade dispatch reads
+  prior records before shadow dispatch writes. No nearest-hit visibility
+  result is reused. This is a shared proposal, not a spatial reservoir
+  pass or a reproduction of the complete RTXPT NEE-AT system.
+- Occlusion multiplies the feedback probability by (visible+1)/(tested+2).
+  These per-champion counts decay by 15/16 on updates and reset when
+  the winning lamp changes. Any positive transmission qualifies as visible.
+  The original daylight proposal retains at least 75% of the mass.
+- Auto uses the previous early eligibility threshold. At the start of
+  each 24-batch period, compare 50% and 75% rejection in ABBAAB order.
+  The faster-rejection option must save more than 1.5% by median GPU time
+  or the conservative option wins. Missing timings revert to 50%.
+  Measurements are resident GPU batch timestamps, not per-ray cost.
+  No extra images, readbacks or discarded pilot samples. Surviving terms
+  receive 2x or 4x after limiting. All combines occlusion and auto.
+- Related [EARS](https://graphics.cg.uni-saarland.de/papers/rath-2022-ears.pdf)
+  studies cost and variance. Here the control is a two-choice timing
+  comparison with a fixed energy gate, not a variance-optimal EARS policy.
+  RTXPT configuration reviewed at the pinned version in sources.json.
+  The renderer does not import SDK code or reuse moving-camera history.
+
+### Classroom check (RTX 4070 Ti)
+
+1920x1080, 512 spp (32 resident batches of 16), seed 42, depth 5.
+GPU milliseconds per image, median of three, excluding setup, OIDN
+and file output. No changes to camera, materials or validation targets.
+
+| variant | DXR | Vulkan |
+|---|---:|---:|
+| off | 5248.77 | 4964.29 |
+| early | 5256.49 | 4844.01 |
+| auto | 5142.70 | 4855.55 |
+| tile | 5379.99 | 5002.92 |
+| occlusion | 5330.33 | 4966.14 |
+| all | 5173.75 | 4773.85 |
+
+Separate instrumented auto draws rejected 452504047/1444244723
+(DXR) and 452544126/1444291827 (Vulkan) before queue insertion.
+Instrumentation can change the timing decision. These are not exact
+counts for the timed beauty images. Tile feedback plus occlusion
+raised Vulkan requests to 1498115442, offsetting some savings.
+
+Interleaved ABBAAB replay (early vs auto) gave 5153.37 vs 5141.57 ms
+on DXR and 4806.44 vs 4729.16 ms on Vulkan. Savings shrink on DXR
+and change sign on Vulkan. Do not promote to default on this evidence.
+
+Linear RGB RMSE against stored Cycles 1024 spp, then display MAE in
+8-bit levels against stored Cycles 512 spp (OIDN, Standard):
+
+| variant | DXR RMSE | Vulkan RMSE | DXR MAE | Vulkan MAE |
+|---|---:|---:|---:|---:|
+| off | .1138070 | .1138010 | 7.5620 | 7.5695 |
+| early | .1138072 | .1138012 | 7.5619 | 7.5696 |
+| auto | .1138075 | .1138015 | 7.5620 | 7.5697 |
+| tile | .1138741 | .1138677 | 7.5627 | 7.5709 |
+| occlusion | .1139004 | .1138940 | 7.5628 | 7.5710 |
+| all | .1139010 | .1138945 | 7.5631 | 7.5712 |
+
+Prefer auto for further experiments. Combined feedback slightly worsens
+linear error on both APIs. No equal-quality speedup inferred from one seed.

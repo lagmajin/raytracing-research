@@ -69,6 +69,8 @@ class Resident:
             if line.startswith('view_done gpu_ms='):
                 fields = dict(t.split('=',1) for t in line.split() if '=' in t)
                 self.gpu_ms += float(fields['gpu_ms'])
+                if 'shadow_fast' in fields:
+                    self.shadow_steps.append((int(fields['shadow_fast']),float(fields['gpu_ms'])))
                 self.raster_ms += float(fields.get('raster_ms',0))
             if line.startswith('view_error'):
                 raise RuntimeError(line)
@@ -88,7 +90,8 @@ class Resident:
             return
         self.close()
         self.visibility = visibility
-        if visibility[0] not in (None, '', 'distance', 'correct', 'both', 'early', 'neeat', 'combined') or (visibility[1] and not visibility[0]):
+        if visibility[0] not in (None, '', 'distance', 'correct', 'both', 'early', 'neeat', 'combined',
+                                 'tile', 'occlusion', 'auto', 'all') or (visibility[1] and not visibility[0]):
             raise ValueError('Invalid visibility study mode')
         self.tmp = tempfile.TemporaryDirectory()
         self.output = Path(self.tmp.name)/'live.pfm'
@@ -189,6 +192,7 @@ class Resident:
             schedule = self.schedules[count]
             ahead = schedule.next_mode()
         self.ahead = ahead
+        self.shadow_steps = []
         self.gpu_ms = self.raster_ms = 0.
         began = perf_counter()
         if pair or ahead:

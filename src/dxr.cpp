@@ -4383,6 +4383,10 @@ int main(int argc,char** argv) {
                     writePfm(argv[2],scene.width,scene.height,frame);
                 }
                 std::cout<<"view_done gpu_ms="<<elapsed<<" wall_ms="<<wall;
+                if(studioService && studioSequence.tuneShadow) {
+                    std::cout<<" shadow_fast="<<studioSequence.fastShadow(liveSample);
+                    studioSequence.observeShadow(liveSample,elapsed);
+                }
                 if(studioService && sampleQuery && studioSequence.count==1 && strideTiming>1) {
                     D3D12_RANGE range{0,8ull*(studioQueries+1)};
                     void* mapped=nullptr;
