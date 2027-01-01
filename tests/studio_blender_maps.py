@@ -108,7 +108,30 @@ def check_mix():
         assert not diffuse_gloss_mix(mix,path,8,True)
 
 
+def check_flat_lamp_metadata():
+    from blender_studio import pack_window
+    from mathutils import Vector
+
+    window = (Vector((0,0,0)), Vector((0,1,1)), np.ones((4,8,3)), Vector((1,0,0)))
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp)/'lamps.wfl'
+        for count, flat, occupied in [(8,True,False), (9,False,False),
+                                      (9,True,True), (9,True,False)]:
+            rows = [[0]*16 for _ in range(count)]
+            if occupied:
+                rows[8][11] = 3
+            path.write_text(str(count)+' 0 0\n'+'\n'.join(' '.join(map(str,r)) for r in rows))
+            assert pack_window(path,[window],2,flat_lamps=flat)
+            lamps = path.read_text().splitlines()[1:]
+            assert len(lamps)==count
+            if count>=9:
+                lane = list(map(float,lamps[8].split()))
+                expected = (-1833,.5) if flat and not occupied else (0,rows[8][11])
+                assert (lane[7],lane[11]) == expected
+
+
 if __name__ == '__main__':
+    check_flat_lamp_metadata()
     check()
     check_mix()
     print('Studio mapping and linear prefilter passed')

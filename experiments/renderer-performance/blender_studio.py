@@ -565,7 +565,7 @@ def sky_split(rgb, thin, side):
     return float(np.clip((weight*positive).sum()/total,.125,.875))
 
 
-def pack_window(path, windows, diffuse_limit=None):
+def pack_window(path, windows, diffuse_limit=None, *, flat_lamps=False):
     """Pack the largest thin sky opening into unused W lanes of lights 3–6."""
     lines=path.read_text().splitlines()
     if len(lines)<7 or not windows:
@@ -607,6 +607,13 @@ def pack_window(path, windows, diffuse_limit=None):
         if float(fields[7])==0 and float(fields[11])==0:
             fields[7],fields[11]='-1832',str(int(diffuse_limit))
             lines[8]=' '.join(fields)
+    # Explicit lamp class versus mesh emission with Cycles light tree off.
+    # Leave older files, small tables and occupied lanes alone.
+    if flat_lamps and best[3] is not None and len(lines)>9:
+        fields=lines[9].split()
+        if float(fields[7])==0 and float(fields[11])==0:
+            fields[7],fields[11]='-1833','0.5'
+            lines[9]=' '.join(fields)
     for j,value in enumerate(metadata):
         idx=3+j//2
         fields=lines[idx].split()

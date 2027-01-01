@@ -997,13 +997,14 @@ void wfEmissionFeedback(uint base,uint size,uint i,uint sampleNo,V dir,float dis
 // Conditional mixture: choose a textured-emission cluster first, then
 // evaluate both densities for that cluster. The sample still traverses
 // the scene normally. No extra unoccluded radiance is added.
-void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint historySlot,V albedo,
+void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint historySlot,V albedo,bool primary,
                      inout V dir,inout V throughput,inout float pdf) {
     if(count<4u) return;
     // A thin, axis-aligned window bound is a proposal only. Rays still
     // test the actual geometry. Use the same solid-angle mixture on both
     // branches, including cosine samples whose direction crosses the box.
     if(count>=6u && wfLoad(base+10u).w==-1831.0) {
+        if(!primary) return; // secondary daylight vertices use the cosine proposal
         V center=V(wfLoad(base+11u).w,wfLoad(base+14u).w,wfLoad(base+15u).w)-p;
         V halfSize=V(wfLoad(base+18u).w,wfLoad(base+19u).w,wfLoad(base+22u).w);
         V mask=V(halfSize.x==0.0 ? 1.0 : 0.0,halfSize.y==0.0 ? 1.0 : 0.0,halfSize.z==0.0 ? 1.0 : 0.0);
@@ -1019,11 +1020,11 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
         halfSize=.5*(hi-lo);
         float area=4.0*dot(halfSize,halfSize.yzx);
         if(abs(z)<1e-4 || area<=0.0 || dot(n,center)+dot(abs(n),halfSize)<=0.0) return;
-        // Integrate the cosine over the visible hemisphere of the opening.
-        // A center below the horizon does not rule out an illuminated corner.
-        V edgeA=2.0*halfSize*mask.yzx, edgeB=2.0*halfSize*mask.zxy;
-        float projected=wfProjectedMass(center-.5*(edgeA+edgeB),edgeA,edgeB,n);
-        float q=min(.375,projected*.318309886);
+        // Projected-area proxy only controls the mixture weight. Evaluate
+        // the exact proposal PDF below even when the center is below horizon.
+        float d2=dot(center,center);
+        float front=max(0.0,dot(n,center)+.25*dot(abs(n),halfSize));
+        float q=min(.25,area*abs(z)*front/(3.14159265*d2*d2));
         if(!(q>.005)) return;
         // Orient the sampling rectangle towards the receiver. Its angular
         // density must also be evaluated on the cosine branch for MIS.
@@ -2075,13 +2076,19 @@ void wfProfileSort(uint base,uint lane,uint size,bool forceSort) {
 }
 // Negative W lanes on the second light carry the RGB L1 contribution
 // limits. The legacy guide marker owns those lanes when present.
-V wfLimitStudio(V value,uint base,bool activeStudio,uint bounce,float norm) {
+V wfLimitStudio(V value,uint base,bool activeStudio,uint bounce,float norm,bool lampSample) {
     if(!activeStudio) return value;
     if(wfLoad(base).x<2.0) return value;
     float tag=wfLoad(base+6u).w;
     if(tag==-1705.0) return value;
     float limit=bounce==0u ? -tag : -wfLoad(base+7u).w;
     if(limit<=0.0) return value;
+    // Condition on an explicit lamp at each surface. For lamp
+    // class probability p, p * clamp(X/p,L) = clamp(X,p*L). BSDF hits
+    // are evaluated separately and do not use this lamp class split.
+    if(lampSample && wfLoad(base).x>=9.0 &&
+       wfLoad(base+10u).w==-1831.0 && wfLoad(base+34u).w==-1833.0)
+        limit*=wfLoad(base+35u).w;
     float magnitude=dot(abs(value),V(1,1,1))*norm;
     return magnitude>limit ? value*(limit/magnitude) : value;
 }
@@ -3032,12 +3039,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                 if(visible) {
 #ifdef WF_LIGHT_LAYERS
-                    wfLayerAdd(size,i,uint(wfLoad(weightSlot+i).w),bounce,wfLimitStudio(attenuation*wfLoad(weightSlot+i).xyz,studioBase,studio,bounce,wfNorm));
+                    wfLayerAdd(size,i,uint(wfLoad(weightSlot+i).w),bounce,wfLimitStudio(attenuation*wfLoad(weightSlot+i).xyz,studioBase,studio,bounce,wfNorm,true));
 #endif
 #ifdef WF_EARLY_WEIGHT
-                    wfAdd(size,i,wfLimitStudio(attenuation*earlyWeight.xyz,studioBase,studio,bounce,wfNorm),bounce,earlyWeight.w);
+                    wfAdd(size,i,wfLimitStudio(attenuation*earlyWeight.xyz,studioBase,studio,bounce,wfNorm,true),bounce,earlyWeight.w);
 #else
-                    wfAdd(size,i,wfLimitStudio(attenuation*wfLoad(weightSlot+i).xyz,studioBase,studio,bounce,wfNorm),bounce,wfLoad(weightSlot+i).w);
+                    wfAdd(size,i,wfLimitStudio(attenuation*wfLoad(weightSlot+i).xyz,studioBase,studio,bounce,wfNorm,true),bounce,wfLoad(weightSlot+i).w);
 #endif
                 }
             }
@@ -3221,7 +3228,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
             }
             if(studio && max(glow.x,max(glow.y,glow.z))>0.0) {
-                V emitted=wfLimitStudio(beta*glow,studioBase,studio,max(1u,bounce)-1u,1.0)/wfNorm;
+                V emitted=wfLimitStudio(beta*glow,studioBase,studio,max(1u,bounce)-1u,1.0,false)/wfNorm;
                 wfAdd(size,i,emitted,bounce,0.0);
 #ifdef WF_LIGHT_LAYERS
                 wfRecordEmission(size,i,bounce,emitted);
@@ -3287,7 +3294,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 // must not begin a new scattering event or lamp draw.
             } else if(kind>=3u) {
                 if(kind==4u) {
-                    V emitted=wfLimitStudio(beta*tint,studioBase,studio,max(1u,bounce)-1u,1.0);
+                    V emitted=wfLimitStudio(beta*tint,studioBase,studio,max(1u,bounce)-1u,1.0,false);
                     wfAdd(size,i,emitted/wfNorm,bounce,0.0);
 #ifdef WF_LIGHT_LAYERS
                     wfRecordEmission(size,i,bounce,emitted/wfNorm);
@@ -3361,7 +3368,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     if(studio && !last && finish==0u && wfResearch()==0u)
                         wfEmissionGuide(studioBase,uint(wfLoad(studioBase).x),
                             wfSeed(i)^sampleNo*0xa8f13c91u^bounce*0x53dd792bu^0xc32a74e1u,
-                            p,n,a,b,bounce==0u ? wfHistory(size,i) : 0u,tint,nextDir,beta,pdf);
+                            p,n,a,b,bounce==0u ? wfHistory(size,i) : 0u,tint,bounce==0u,nextDir,beta,pdf);
                     if(bounce==0u && !last && finish==0u && skin==0.0 && (wfResearch()&229376u)!=0u &&
                        ((wfResearch()&4194304u)==0u || (metal<=0.0 && abs(hit.w-wfLoad(studioBase).z)*wfLoad(studioBase).y<.002*hit.w))) {
                         uint j=wfHistory(size,i);
@@ -3624,7 +3631,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     uint lampSeed=wfSeed(i)^(bounce*0x41641bu)^0x7d9171a1u;
                                     float phase=wfRand(lampSeed)+float(sampleNo)*.618033989;
                                     float pick=phase-floor(phase);
-                                    float slot=wfLoad(studioBase+23u).w;
+                                    float slot=bounce==0u ? wfLoad(studioBase+23u).w : 0.0;
                                     uint dominant=uint(max(0.0,slot-1.0));
                                     float mass=0.0;
                                     if(bounce==0u && slot>0.0 && dominant<lightCount) {
@@ -3647,7 +3654,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                             V sunDir=wfLoad(studioBase+1u+4u*dominant).xyz;
                                             // Prefer sun-facing diffuse vertices, with a uniform tail.
                                             float cosine=max(0.0,dot(n,sunDir));
-                                            mass=finish==0u ? .25*cosine : .0625;
+                                            mass=finish==0u ? .8125*sqrt(cosine) : .125;
                                         }
                                     }
                                     k=pick<mass ? dominant : min(lightCount-1u,uint(max(0.0,pick-mass)*float(lightCount)/(1.0-mass)));
@@ -3866,7 +3873,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             if(ignoreShadow) {
                                 if(!fusedShadow) wfStore(4u*size+i,F(0,0,0,0));
                                 if(live) {
-                                    energy=wfLimitStudio(energy,studioBase,studio,bounce,wfNorm);
+                                    energy=wfLimitStudio(energy,studioBase,studio,bounce,wfNorm,true);
                                     wfAdd(size,i,energy,bounce,share);
 #ifdef WF_LIGHT_LAYERS
                                     wfLayerAdd(size,i,k,bounce,energy);
@@ -3875,9 +3882,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 live=false;
                             } else if(fusedShadow) {
                                 V tr=wfNativeShadow(org,dir,dist-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
-                                if(max(tr.x,max(tr.y,tr.z))>0.0) wfAdd(size,i,wfLimitStudio(tr*energy,studioBase,studio,bounce,wfNorm),bounce,share);
+                                if(max(tr.x,max(tr.y,tr.z))>0.0) wfAdd(size,i,wfLimitStudio(tr*energy,studioBase,studio,bounce,wfNorm,true),bounce,share);
 #ifdef WF_LIGHT_LAYERS
-                                if(max(tr.x,max(tr.y,tr.z))>0.0) wfLayerAdd(size,i,k,bounce,wfLimitStudio(tr*energy,studioBase,studio,bounce,wfNorm));
+                                if(max(tr.x,max(tr.y,tr.z))>0.0) wfLayerAdd(size,i,k,bounce,wfLimitStudio(tr*energy,studioBase,studio,bounce,wfNorm,true));
                             } else wfStore(weightSlot+i,F(energy,float(k)));
 #else
                             } else wfStore(weightSlot+i,F(energy,share));

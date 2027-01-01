@@ -632,4 +632,5 @@ if emission_guides: emission_guides.pack(args.output.with_suffix('.wfl'))
 
 if args.studio_window_guide:
     from blender_studio import pack_window
-    print('window guide active',pack_window(args.output.with_suffix('.wfl'),windows,s.cycles.diffuse_bounces))
+    print('window guide active',pack_window(args.output.with_suffix('.wfl'),windows,s.cycles.diffuse_bounces,
+        flat_lamps=not s.cycles.use_light_tree))

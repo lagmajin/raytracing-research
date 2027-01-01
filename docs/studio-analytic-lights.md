@@ -810,3 +810,71 @@ The separate near-normal IOR 2.5 slab at 64 spp now passes depth 7 on both
 APIs (.689781 vs .689629). This does not validate rough glass at grazing.
 Issue and source checks at the boundary found no new relevant change
 (project #52/#32, sub1 #22 at 00155560). No source ledger advance.
+
+## Conditional lamp clamping and daylight proposals
+
+Classroom, same RTX 4070 Ti setup and regions as above. All images 512 spp.
+Linear RGB RMSE and Standard display MAE use a separate 1024 spp Cycles
+reference before denoising. Region means use linear Rec.709 Y. The saved
+512 spp OptiX image uses depth 5, light tree off and the original scene
+clamps. Its 23.65 s includes writing. OIDN previews are for inspection only.
+
+| Method | Mean Y | Ceiling | Desks | Window | RMSE | MAE (8-bit) |
+|---|---:|---:|---:|---:|---:|---:|
+| Cycles | .225570 | .135966 | .116366 | .756382 | .016887 | 2.907 |
+| DXR before | .234185 | .147669 | .149918 | .624454 | .139873 | 13.333 |
+| DXR after | .224740 | .147433 | .127631 | .637528 | .138052 | 12.457 |
+| Vulkan before | .233880 | .147364 | .149756 | .624205 | .139813 | 13.270 |
+| Vulkan after | .224430 | .147125 | .127437 | .637282 | .138010 | 12.397 |
+
+[Cycles flat distribution](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/scene/light.cpp#L430-L446)
+reserves half the proposals for analytic lamps when mesh emitters participate.
+For a homogeneous RGB magnitude cap C, p C(X/p,L) = C(X,pL).
+Studio draws analytic lamps conditionally. Carry the class probability in
+unused W lanes on the ninth light (-1833, .5) for a flat-light Blender
+window export with a sky probe. Old files, shorter lists and occupied
+lanes skip the new clamp rule. Apply it to the usual explicit lamp
+estimator, including its light layers, independent of samples per batch.
+Do not apply it to BSDF hits or infer it from brightness. This is an
+approximation to Cycles because the probe is a proxy for mesh sampling
+eligibility, conditional lamp PDFs differ and glass has separate MIS.
+The estimator remains biased under clamping.
+
+[Portal-masked environment sampling](https://www.benedikt-bitterli.me/pmems.html)
+motivated comparing opening and cosine proposals. No external code imported.
+Use a cheap projected-area estimate only for primary diffuse mixture
+probability, evaluating the actual proposal density for both branches.
+Secondary diffuse continuations use cosine sampling. For secondary
+lamp draws, use a broader sun-facing proposal with a uniform tail.
+The square root and mixture limits are heuristics, not physical constants.
+No scene IDs, named materials, exposure changes or spatial corrections.
+
+Uniform lamp selection in the 64 spp screen increased DXR desk Y to .1596.
+A primary-only clamp variant with a weaker sun proposal gave desk .127690,
+window .645489 and RMSE .139046 at 512 spp on DXR. Keeping it only at the
+first vertex improved the window more but gave worse global error. These
+variants change more than one parameter and cannot isolate individual costs.
+
+128 spp cumulative diffuse limit 0/1/2 checks (same regions):
+
+| Region | DXR | Vulkan |
+|---|---|---|
+| Ceiling | .102230/.137771/.147423 | .102007/.137494/.147118 |
+| Desks | .101714/.120017/.127640 | .101756/.119919/.127452 |
+| Window | .381392/.583248/.637326 | .381182/.583019/.637083 |
+
+The desk increment from 0 to 2 was .025945 before and .025926 after
+on DXR, versus .017261 in Cycles. The desk gain is overwhelmingly in
+direct lighting. The secondary excess remains unresolved. The window
+increment rose from .235959 to .255934 vs .256391 in Cycles. The window
+still lacks direct energy. These cumulative differences are not pure AOVs.
+
+Three consecutive resident 512 spp GPU totals (ms), same scene with
+the new metadata ignored by the old shader. Release builds, 16 spp x 32.
+DXR 4188.762 / 4070.023 / 4078.974 to 4143.715 / 4136.905 / 4076.802.
+Vulkan 4424.393 / 4484.647 / 4700.204 to 4547.023 / 4302.668 / 4303.734.
+Median +1.42% on DXR and -4.03% on Vulkan. Sequential groups and overlapping
+ranges limit attribution. Retained for quality, no general speed claim.
+Daylight numerical tests and standalone Blender map/metadata checks passed.
+No new relevant source update at the study boundary (#52/#32 and sub1 #22
+at 00155560). No imported external code or ledger advance.
