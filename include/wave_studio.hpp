@@ -35,6 +35,16 @@ bool hasStrandSuffix(const Faces& faces,const Materials& materials,IsStrand stra
     return false;
 }
 
+// Unlit materials have no physical IOR. Negative codes identify directional
+// emission and carry Blender camera and shadow visibility independently.
+inline float portalCode(const std::vector<std::string>& names,size_t id,float fallback) {
+    if(atlasMaterial(names,id,"skyStudio")) return -1.f;
+    if(atlasMaterial(names,id,"skyNoView")) return -2.f;
+    if(atlasMaterial(names,id,"skyNoCast")) return -3.f;
+    if(atlasMaterial(names,id,"skyHidden")) return -4.f;
+    return fallback;
+}
+
 // Partition only the native strand suffix. Keep each leaf contiguous so a
 // TLAS custom index plus the local primitive ID addresses its shading data.
 inline unsigned fiberLeaf() {

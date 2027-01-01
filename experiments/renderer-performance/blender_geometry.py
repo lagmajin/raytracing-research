@@ -35,6 +35,7 @@ parser.add_argument('--studio-glass-normal',action='store_true',help='pack tange
 parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
 parser.add_argument('--studio-glass',action='store_true',help='approximate camera-visible Light Path glass with smooth transmission')
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
+parser.add_argument('--studio-sample-clamp',action=argparse.BooleanOptionalAction,help='import Cycles contribution limits')
 parser.add_argument('--studio-analytic-lights',action='store_true',
                     help='include SUN, constant Emission/Blackbody and shadow flags in Studio WFL')
 parser.add_argument('--studio-emissive-surfaces',action='store_true',
@@ -70,6 +71,8 @@ if args.studio_emission_guides:
                                    receiver=args.studio_emission_guides=='receiver')
 if args.studio_detail and not args.studio:
     parser.error('--studio-detail requires --studio')
+if args.studio_sample_clamp is not None and not args.studio:
+    parser.error('--studio-sample-clamp requires --studio')
 if args.studio_analytic_lights and not args.studio:
     parser.error('--studio-analytic-lights requires --studio')
 if args.studio_emissive_surfaces and not args.studio:
@@ -289,7 +292,8 @@ with ExitStack() as stack:
                 print('albedo-map',tag,image.name,file=out)
         print('env',*background(s),file=out)
         studio_lights(s,cam,bpy.context.evaluated_depsgraph_get(),args.output.with_suffix('.wfl'),
-                      analytic=args.studio_analytic_lights)
+                      analytic=args.studio_analytic_lights,clamp=args.studio_sample_clamp,
+                      auto_clamp=args.studio_analytic_lights and args.studio_emissive_surfaces)
     elif args.nodes and not args.classroom:
         # Non-node rectangular area emitters. Blender local -Z is the front.
         for i,inst in enumerate(bpy.context.evaluated_depsgraph_get().object_instances):
@@ -310,6 +314,7 @@ with ExitStack() as stack:
             print('quad',tag,xyz(transform.translation-(u+v)*.5),xyz(u),xyz(v),file=out)
     colors={}
     converted={}
+    aliases=set()
     count=0
     for inst in bpy.context.evaluated_depsgraph_get().object_instances:
         obj=inst.object
@@ -357,7 +362,16 @@ with ExitStack() as stack:
                 slots.append('fallback')
                 continue
             if emitters and m.original.as_pointer() in emitters:
-                slots.append(emitters[m.original.as_pointer()][0])
+                tag,shader,image=emitters[m.original.as_pointer()]
+                if image and (not obj.visible_camera or not obj.visible_shadow):
+                    prefix=('skyNoCast' if obj.visible_camera else
+                            'skyNoView' if obj.visible_shadow else 'skyHidden')
+                    tag=prefix+tag[9:]
+                    if tag not in aliases:
+                        aliases.add(tag)
+                        print('material',tag,'materialx',shader.name,'radiance',file=out)
+                        print('albedo-map',tag,image.name,file=out)
+                slots.append(tag)
                 continue
             color=tuple(min(.95,max(.01,v)) for v in m.diffuse_color[:3])
             if not args.studio and m.name=='blackBoard':

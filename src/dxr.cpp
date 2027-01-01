@@ -1631,10 +1631,12 @@ int main(int argc,char** argv) {
             g.pad[1]=m.detail | (m.contact ? 256u : 0u) | (m.geometricContact ? 512u : 0u);
             g.textureLayer=m.albedoMap>=0 ? uint32_t(m.albedoMap+1) : 0;
             // The sign of diffuse IOR is unused. Keep the GPU record size.
-            if((pathFlags&512u) && g.textureLayer &&
-               ((m.kind==Kind::Diffuse && wave_studio::atlasMaterial(scene.materialNames,mats.size())) ||
-                (m.kind==Kind::Unlit && wave_studio::atlasMaterial(scene.materialNames,mats.size(),"skyStudio"))))
-                g.ior=-g.ior;
+            if((pathFlags&512u) && g.textureLayer) {
+                if(m.kind==Kind::Diffuse && wave_studio::atlasMaterial(scene.materialNames,mats.size()))
+                    g.ior=-g.ior;
+                if(m.kind==Kind::Unlit)
+                    g.ior=wave_studio::portalCode(scene.materialNames,mats.size(),g.ior);
+            }
             if(roomStill && (g.pad[0]>1 || g.pad[1] || (m.kind==Kind::Light && g.reduced)))
                 throw std::runtime_error("roomstill requires plain emitters and basic or varnished surfaces");
             mats.push_back(g);

@@ -109,6 +109,8 @@ def surface_emitters(materials, dest):
             if not (gate and gate.type=='NEW_GEOMETRY' and not gate.mute
                     and root.inputs[0].links[0].from_socket.name=='Backfacing'
                     and front and front.type=='BSDF_TRANSPARENT' and not front.mute
+                    and not front.inputs['Color'].is_linked
+                    and all(c==1.0 for c in front.inputs['Color'].default_value[:3])
                     and emitter and emitter.type=='EMISSION' and not emitter.mute
                     and not emitter.inputs['Strength'].is_linked):
                 continue
@@ -148,7 +150,7 @@ def surface_emitters(materials, dest):
     return result
 
 
-def studio_lights(scene, camera, graph, path, analytic=False):
+def studio_lights(scene, camera, graph, path, analytic=False, clamp=None, auto_clamp=False):
     dof=camera.data.dof
     radius=camera.data.lens/(2000*dof.aperture_fstop*scene.unit_settings.scale_length) if dof.use_dof else 0
     focus=dof.focus_distance
@@ -194,6 +196,15 @@ def studio_lights(scene, camera, graph, path, analytic=False):
         if scale>0:
             flux=power/scale if analytic else Vector(lamp.color)*(lamp.energy/scale)
             lights.append([*p,int(point)+flag,*u,0,*v,0,*flux,lamp.shadow_soft_size if point else -smooth if smooth else 0])
+    if clamp or (clamp is None and auto_clamp and len(lights)>=2):
+        if len(lights)<2:
+            raise ValueError('Studio sample limits require at least two analytic lights')
+        direct=3*scene.cycles.sample_clamp_direct
+        indirect=3*scene.cycles.sample_clamp_indirect
+        if direct==1705:
+            raise ValueError('sample limit conflicts with guide marker')
+        lights[1][7]=-direct
+        lights[1][11]=-indirect
     print('studio sources',len(lights),'points',sum(l[3]%4==1 for l in lights),
           'suns',sum(l[3]%4==2 for l in lights),'radius',radius,'focus',focus)
     with path.open('w') as f:

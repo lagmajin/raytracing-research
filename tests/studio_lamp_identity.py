@@ -64,6 +64,45 @@ def check_diffuse_map(root):
         print(api, 'ordinary white-tinted texture does not emit')
 
 
+def check_portal(root):
+    # Camera looks down -Z. The rear panel emits 1, the portal emits 4.
+    for name, level in [('rear', 1), ('sky', 4)]:
+        (root/(name+'.mtlx')).write_text(
+            '<materialx version="1.38"><constant name="radiance" type="color3">'
+            f'<input name="value" type="color3" value="{level},{level},{level}"/>'
+            '</constant></materialx>')
+    with (root/'sky.pfm').open('wb') as f:
+        f.write(b'PF\n8 8\n-1.0\n')
+        np.ones((8, 8, 3), dtype='<f4').tofile(f)
+    for name, tag, front, cap, expected in [
+        ('front', 'skyStudio1', True, 0, 1),
+        ('back', 'skyStudio1', False, 0, 4),
+        ('hidden', 'skyHidden1', False, 0, 1),
+        ('limit', 'skyStudio1', False, -6, 2),
+    ]:
+        scene = root/(name+'.rt')
+        edges = '20 0 0 0 20 0' if front else '0 20 0 20 0 0'
+        scene.write_text(f"""size 128 96
+camera 0 0 3 0 0 0 0 1 0 45
+env 0 0 0
+material rear materialx rear.mtlx radiance
+material {tag} materialx sky.mtlx radiance
+albedo-map {tag} sky.pfm
+triangle {tag} -8 -8 1 {edges}
+triangle rear -8 -8 0 20 0 0 0 20 0
+""")
+        scene.with_suffix('.wfl').write_text(f"""2 0 3
+0 0 1 2 0 0 0 0 0 0 0 0 1 1 1 0
+0 0 1 2 0 0 0 {cap} 0 0 0 0 1 1 1 0
+""")
+        for api in ('dxr', 'vulkan'):
+            folder = root/name/api
+            folder.mkdir(parents=True)
+            layers = resident.transport(scene, folder, dict(backend=api, depth=3), 8)
+            np.testing.assert_allclose(layers['Beauty'], expected, atol=1e-5)
+            print(api, name, 'portal verified')
+
+
 def check_sun(root):
     # For a uniform disk centered on the normal, integral cos(theta) dw
     # equals pi*sin(radius)^2. The WFL energy is normal irradiance.
@@ -98,3 +137,4 @@ if __name__ == '__main__':
         if not args.full_hd:
             check_sun(Path(temp))
             check_diffuse_map(Path(temp))
+            check_portal(Path(temp))

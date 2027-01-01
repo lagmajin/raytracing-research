@@ -1262,7 +1262,9 @@ bool wfNativeMasked(uint maskBits,V o,V d,float limit,bool shadow,float commonT,
 #ifdef WF_CLEAR_SHADOW
         if(query.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE) {
             uint slot=faceSlot(query.CandidateInstanceID(),query.CandidatePrimitiveIndex())/2u;
-            if(materials[quads[slot].material].kind!=2u) query.CommitNonOpaqueTriangleHit();
+            Material blocker=materials[quads[slot].material];
+            if(blocker.kind!=2u && !(blocker.kind==5u && blocker.ior<0.0 &&
+               (blocker.ior<=-3.0 || query.CandidateTriangleFrontFace()))) query.CommitNonOpaqueTriangleHit();
             continue;
         }
 #endif
@@ -1373,7 +1375,9 @@ bool wfNativeMasked(uint maskBits,V o,V d,float limit,bool shadow,float commonT,
 #ifdef WF_CLEAR_SHADOW
         if(rayQueryGetIntersectionTypeEXT(query,false)==gl_RayQueryCandidateIntersectionTriangleEXT) {
             uint slot=rayQueryGetIntersectionInstanceCustomIndexEXT(query,false)+RT_PRIMITIVE(query,false);
-            if(materials[triangles[slot].ids.y].kind!=4u) rayQueryConfirmIntersectionEXT(query);
+            MaterialData blocker=sceneMaterial(triangles[slot].ids.y);
+            if(blocker.kind!=4u && !(blocker.kind==2u && blocker.diffuse.w<0.0 &&
+               (blocker.diffuse.w<=-3.0 || rayQueryGetIntersectionFrontFaceEXT(query,false)))) rayQueryConfirmIntersectionEXT(query);
             continue;
         }
 #endif
@@ -1994,6 +1998,18 @@ void wfProfileSort(uint base,uint lane,uint size,bool forceSort) {
         wfStore(6u*size+base+slot,floats(U(base+(entry&63u),count,0u,0u)));
     }
 }
+// Negative W lanes on the second light carry the RGB L1 contribution
+// limits. The legacy guide marker owns those lanes when present.
+V wfLimitStudio(V value,uint base,bool activeStudio,uint bounce,float norm) {
+    if(!activeStudio) return value;
+    if(wfLoad(base).x<2.0) return value;
+    float tag=wfLoad(base+6u).w;
+    if(tag==-1705.0) return value;
+    float limit=bounce==0u ? -tag : -wfLoad(base+7u).w;
+    if(limit<=0.0) return value;
+    float magnitude=dot(abs(value),V(1,1,1))*norm;
+    return magnitude>limit ? value*(limit/magnitude) : value;
+}
 void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bool forceSort,bool last) {
     uint options=sampleNo;
     sampleNo&=255u;
@@ -2539,6 +2555,26 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
             wfCountRay(size,i,bounce==0u ? V(1,0,0) : V(0,1,0));
             live=wfIntersect(o.xyz,d.xyz,hit,attr,bin);
+            // Backfacing -> Emission, front -> unit Transparent. Continue the
+            // same ray without consuming a BSDF sample or another bounce.
+            if(studio) {
+                for(uint passIndex=0u;live && bin==3u && passIndex<8u;++passIndex) {
+                    bool backSide=dot(hit.xyz,d.xyz)>=0.0;
+#ifdef WF_DX
+                    Material portal=materials[bits(attr.z)];
+                    float code=portal.ior;
+                    if(portal.kind!=5u || code>=0.0) break;
+#else
+                    MaterialData portal=sceneMaterial(bits(attr.z));
+                    float code=portal.diffuse.w;
+                    if(portal.kind!=2u || code>=0.0) break;
+#endif
+                    if(backSide && !(bounce==0u && (code==-2.0 || code==-4.0))) break;
+                    float stepT=hit.w+1e-5;
+                    live=wfIntersect(o.xyz+stepT*d.xyz,d.xyz,hit,attr,bin);
+                    if(live) hit.w+=stepT;
+                }
+            }
 #ifdef WF_REFLECT_CLEAR
             if(studio && bounce>0u && (d.w==0.0 || d.w==2.0)) {
                 for(uint layer=0u;live && bin==3u && layer<8u;++layer) {
@@ -2919,12 +2955,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                 if(visible) {
 #ifdef WF_LIGHT_LAYERS
-                    wfLayerAdd(size,i,uint(wfLoad(weightSlot+i).w),bounce,attenuation*wfLoad(weightSlot+i).xyz);
+                    wfLayerAdd(size,i,uint(wfLoad(weightSlot+i).w),bounce,wfLimitStudio(attenuation*wfLoad(weightSlot+i).xyz,studioBase,studio,bounce,wfNorm));
 #endif
 #ifdef WF_EARLY_WEIGHT
-                    wfAdd(size,i,attenuation*earlyWeight.xyz,bounce,earlyWeight.w);
+                    wfAdd(size,i,wfLimitStudio(attenuation*earlyWeight.xyz,studioBase,studio,bounce,wfNorm),bounce,earlyWeight.w);
 #else
-                    wfAdd(size,i,attenuation*wfLoad(weightSlot+i).xyz,bounce,wfLoad(weightSlot+i).w);
+                    wfAdd(size,i,wfLimitStudio(attenuation*wfLoad(weightSlot+i).xyz,studioBase,studio,bounce,wfNorm),bounce,wfLoad(weightSlot+i).w);
 #endif
                 }
             }
@@ -3091,7 +3127,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
             }
             if(studio && max(glow.x,max(glow.y,glow.z))>0.0) {
-                V emitted=beta*glow/wfNorm;
+                V emitted=wfLimitStudio(beta*glow,studioBase,studio,bounce,1.0)/wfNorm;
                 wfAdd(size,i,emitted,bounce,0.0);
 #ifdef WF_LIGHT_LAYERS
                 // A first continuation landing on emission is direct light.
@@ -3150,7 +3186,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             } else
 #endif
             if(kind>=3u) {
-                if(kind==4u) wfAdd(size,i,beta*tint/wfNorm,bounce,0.0);
+                if(kind==4u) {
+                    V emitted=wfLimitStudio(beta*tint,studioBase,studio,bounce,1.0);
+                    wfAdd(size,i,emitted/wfNorm,bounce,0.0);
+                }
                 else if(dot(hit.xyz,d.xyz)<0.0) {
                     float projected;
                     V le=wfEmitter(attr,-d.xyz,projected);
@@ -3484,7 +3523,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     V delta=pos.xyz-org;
                                     float d2=max(dot(delta,delta),1e-8);
                                     V wi=delta/sqrt(d2);
-                                    V areaN=cross(wfLoad(q+1u).xyz,wfLoad(q+2u).xyz);
+                                    V areaN=V(0,0,0);
+                                    if(pos.w==0.0) areaN=cross(wfLoad(q+1u).xyz,wfLoad(q+2u).xyz);
                                     float area=length(areaN);
                                     float geom=pos.w>0.0 ? 1.0 : max(.04*area,dot(areaN,-wi));
                                     F emission=wfLoad(q+3u);
@@ -3668,6 +3708,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             if(ignoreShadow) {
                                 if(!fusedShadow) wfStore(4u*size+i,F(0,0,0,0));
                                 if(live) {
+                                    energy=wfLimitStudio(energy,studioBase,studio,bounce,wfNorm);
                                     wfAdd(size,i,energy,bounce,share);
 #ifdef WF_LIGHT_LAYERS
                                     wfLayerAdd(size,i,k,bounce,energy);
@@ -3676,9 +3717,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 live=false;
                             } else if(fusedShadow) {
                                 V tr=wfNativeShadow(org,dir,dist-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
-                                if(max(tr.x,max(tr.y,tr.z))>0.0) wfAdd(size,i,tr*energy,bounce,share);
+                                if(max(tr.x,max(tr.y,tr.z))>0.0) wfAdd(size,i,wfLimitStudio(tr*energy,studioBase,studio,bounce,wfNorm),bounce,share);
 #ifdef WF_LIGHT_LAYERS
-                                if(max(tr.x,max(tr.y,tr.z))>0.0) wfLayerAdd(size,i,k,bounce,tr*energy);
+                                if(max(tr.x,max(tr.y,tr.z))>0.0) wfLayerAdd(size,i,k,bounce,wfLimitStudio(tr*energy,studioBase,studio,bounce,wfNorm));
                             } else wfStore(weightSlot+i,F(energy,float(k)));
 #else
                             } else wfStore(weightSlot+i,F(energy,share));

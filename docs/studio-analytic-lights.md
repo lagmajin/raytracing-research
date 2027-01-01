@@ -1,5 +1,70 @@
 # Studio lighting and texture interpretation
 
+## Follow-up: directional window visibility and contribution limits
+
+The following supersedes the original hit-only window behavior described
+below. Repeat the command in the original experiment with either backend.
+With both lighting switches enabled and at least two supported lights, the
+export now imports Cycles sample limits. Use --no-studio-sample-clamp for
+an unclipped diagnostic or --studio-sample-clamp to request it explicitly.
+Re-export old .rt inputs to capture object visibility and the new WFL fields.
+
+The supported Backfacing mix uses a pure white transparent front and a sky
+back. Front hits continue the ray without a BSDF bounce (up to eight skips).
+The exporter separates shared materials by object camera/shadow flags.
+Negative unlit IOR codes -1 through -4 encode normal, camera-hidden,
+shadow-hidden and both hidden, respectively. Shadow traversal in the native
+clear-shadow kernels rejects transparent portal candidates without accepting
+the entire shadow segment. No material or object name from Classroom is used.
+This is not a full dielectric pane simulation. General tinted transparent
+mixes and all Cycles ray visibility categories are not supported.
+
+The W values of light two's U and V store negative three times the direct
+and indirect settings. Zero disables a limit. The -1705 guide marker is
+reserved. Direct-light and emission contributions in the tested Studio
+path are limited by their RGB absolute sum before sample averaging. This
+is a biased reproduction option, not a final image filter. Separate
+experimental glass MIS, replay and adaptive routes are not validated.
+Point and sun scoring avoid fetching the two area axes in the linear loop.
+
+Classroom, same 48 spp, depth 5, 1920×1080, RTX 4070 Ti, ten lamps, stock
+Release, Cycles 512 spp reference with original clamps. Recompiled the old
+wave shader from 2ee0d3d and alternated old/new, new/old, old/new using
+the updated host and corresponding old/new exports. All 12 films exactly
+matched their respective baseline or direct Blender-import result on the
+same API. Measurements exclude startup and file I/O.
+
+| Metric | DXR previous → new | Vulkan previous → new |
+|---|---:|---:|
+| Linear RGB RMSE | .398831 → .186667 | .398887 → .186160 |
+| Display MAE (8 bit) | 24.83 → 20.84 | 23.60 → 20.43 |
+| Mean Y (Cycles .225445) | .189728 → .222421 | .193204 → .226241 |
+| Peak Y (Cycles 2.98) | 33.47 → 2.70 | 33.47 → 2.70 |
+| P95 absolute Y error | .34469 → .41822 | .34578 → .41311 |
+| P99.9 absolute Y error | 4.368 → 1.036 | 4.369 → 1.036 |
+| Upper-right 320×540 Y RMSE | 1.049 → .371 | 1.049 → .371 |
+| GPU ms median | 672.32 → 670.94 | 701.64 → 750.28 |
+
+DXR samples in ms were 345.105, 672.317, 676.030 versus 356.183, 697.351,
+670.942. Vulkan recorded 441.340, 701.644, 742.332 versus 413.007,
+750.285, 750.819. The load changed sharply after the first pair. A separate
+new-only series gave 397.44 / 389.65 ms medians. No reliable speed gain.
+An additional attempt to bypass zero-factor MIS evaluation and shadow queue
+writes gave 744 / 812 ms in one loaded run and was reverted.
+
+Visibility alone against the clamped reference gave RGB RMSE 1.645 on
+both APIs. Limiting only hit emission before fixing visibility still left
+peak Y above 33. The combined change reduces outliers but sunlight on
+desks remains too strong. Do not infer unbiased transport from mean Y.
+
+Related reading: [portal-masked environment sampling](https://www.benedikt-bitterli.me/pmems.html)
+addresses proposal efficiency and is not implemented here. Consulted
+[Cycles settings](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/scene/integrator.cpp)
+and [light passes](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/film/light_passes.h)
+for the meaning of the input values. No external code was imported.
+
+## Original experiment
+
 The two import switches work independently with DXR and Vulkan. For example,
 
 ```
