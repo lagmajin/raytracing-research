@@ -2,7 +2,7 @@
 
 ## 可視性と時間適応の追加候補
 
-0babcb7 の include/path_wave.inc と比較。S は検証順であり、以下は未計測。
+0babcb7 の include/path_wave.inc と比較。S は検証順。1、2 は[両APIで部分検証](studio-visibility.md)、3、4 の拡張は未計測。
 
 1. [VisCache](https://github.com/ManuelKugelmann/VisCache) の距離単調性。既存の同一区間再利用を拡張し、同じ始点、方向、時刻、tMin、マスクの不透明な影で、遮蔽ヒットより遠い終点と可視確認済み区間内の終点を検証。近傍セルや透過影には保証を拡張しない。
 2. 同資料の Prediction-with-Correction。wfShadowHistory は追跡後の処理。追跡前の予測 v と独立な確率 p>0 の再追跡で v + I(V-v)/p を試す。負値のクリップ、履歴の衝突、分散×時間を検証。ライセンス未確認のためコード流用なし。

@@ -22,6 +22,7 @@ class Resident:
     def __init__(self):
         self.film = self.proc = self.tmp = self.key = self.mapping = None
         self.camera = self.compute = None
+        self.visibility = (None, False)
 
     def close(self):
         if self.compute is not None:
@@ -82,9 +83,13 @@ class Resident:
         raise RuntimeError('GPU session stopped\n'+''.join(logs)[-1500:])
 
     def begin(self,scene,opts,key,batch):
-        if self.key==key and self.proc and self.proc.poll() is None:
+        visibility = (opts.get('visibility'), bool(opts.get('visibility_counts')))
+        if self.key==key and self.visibility==visibility and self.proc and self.proc.poll() is None:
             return
         self.close()
+        self.visibility = visibility
+        if visibility[0] not in (None, '', 'distance', 'correct', 'both') or (visibility[1] and not visibility[0]):
+            raise ValueError('Choose distance, correct or both for a visibility study')
         self.tmp = tempfile.TemporaryDirectory()
         self.output = Path(self.tmp.name)/'live.pfm'
         self.studio = scene.with_suffix('.wfl').is_file()
@@ -93,6 +98,12 @@ class Resident:
                             seed=42,spp=batch,depth=int(opts['depth']),
                             profile=opts.get('profile','production'),route=opts.get('route','base'))
         cmd,env = command(a,self.output,self.studio,inline=True)
+        if opts.get('visibility'):
+            if not self.studio or a.profile!='production' or a.route!='base':
+                raise ValueError('Visibility experiments require the Studio production base route')
+            env['RT_STUDIO_VISIBILITY']=opts['visibility']
+            if opts.get('visibility_counts'):
+                env['RT_STUDIO_VIS_COUNTS']='1'
         cmd.append('--studio-service' if self.studio else '--interactive')
         # Studio Wavefront computes primary hits itself. The standard hybrid
         # shader depends on rasterized hits, including edge ownership.

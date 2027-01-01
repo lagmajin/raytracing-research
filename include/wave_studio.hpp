@@ -550,6 +550,17 @@ struct Sequence {
             if(value[used]) throw std::runtime_error("Invalid RT_STUDIO_FRAMES");
             if(!count || count>64) throw std::runtime_error("RT_STUDIO_FRAMES needs 1..64");
         }
+        if(const char* vis=std::getenv("RT_STUDIO_VISIBILITY"); vis && (flags&512u)) {
+            const std::string mode(vis);
+            unsigned code=mode=="distance"?1:mode=="correct"?2:mode=="both"?3:0;
+            if(!code || count!=1 || planes!=1 || tag!=(1048576u|262144u) ||
+               (flags&~4096u)!=(2048u|512u|16u) || std::getenv("RT_STUDIO_LIGHT_LAYERS"))
+                throw std::runtime_error("Visibility study needs single-frame native Studio indirect beauty and distance/correct/both");
+            tag|=65536u|131072u|((code&1u)<<15)|((code&2u)<<18);
+            planes+=code==2?1:2;
+            if(std::getenv("RT_STUDIO_VIS_COUNTS")) { tag|=8388608u; ++planes; }
+        } else if((tag&1245184u)==1245184u)
+            throw std::runtime_error("Independent sampling conflicts with exclusive Studio history");
     }
     uint64_t layerBytes(unsigned flags, uint64_t pixels, unsigned sources, bool interactive) const {
         if(!std::getenv("RT_STUDIO_LIGHT_LAYERS")) return 0;

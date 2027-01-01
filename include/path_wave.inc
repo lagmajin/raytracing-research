@@ -258,12 +258,20 @@ uint studioFind(uint size,uint key,uint channel) {
 }
 // Sample word high bits are uniform within the dispatch. Only native,
 // local adaptive studio sequences use them.
-uint studioWord() {
+uint studioRawWord() {
 #ifdef WF_DX
     return groups.y;
 #else
     return uint(params.right.w);
 #endif
+}
+// Preserve the full service frame number in bits 8..13.
+uint visibilityMode(uint w) {
+    return (w&1245184u)==1245184u ? ((w>>15u)&1u)|((w>>18u)&2u) : 0u;
+}
+uint studioWord() {
+    uint w=studioRawWord();
+    return visibilityMode(w)!=0u ? w&~(65536u|131072u|32768u|524288u|8388608u) : w;
 }
 uint earBase(uint size,uint i) {
     return wfHistory(size,i)+(((studioWord()&2097152u)!=0u ? 3u :
@@ -497,6 +505,12 @@ void wfLayerAdd(uint size,uint i,uint light,uint bounce,V value) {
 }
 #endif
 bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
+    if(sampleNo==0u && visibilityMode(studioRawWord())!=0u) {
+        uint row=wfHistory(size,i)+size;
+        wfStore(row,F(0,0,0,0));
+        if(studioFrame()==0u && (studioRawWord()&8388608u)!=0u)
+            wfStore(row+((studioRawWord()&32768u)!=0u?2u:1u)*size,F(0,0,0,0));
+    }
 #ifdef WF_LIGHT_LAYERS
     if(sampleNo==0u)
         for(uint k=0u;k<=wfLayerCount(size)+2u;++k) wfStore(wfHistory(size,i)+(1u+k)*size,F(0,0,0,0));
@@ -2172,7 +2186,8 @@ V wfLimitStudio(V value,uint base,bool activeStudio,uint bounce,float norm,bool 
     return magnitude>limit ? value*(limit/magnitude) : value;
 }
 void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bool forceSort,bool last) {
-    uint options=sampleNo;
+    uint visMode=visibilityMode(sampleNo);
+    uint options=visMode!=0u ? studioWord() : sampleNo;
     sampleNo&=255u;
     uint i=base+lane;
     uint phase=uint(WF_PHASE);
@@ -2249,6 +2264,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
             if(WF_ROUTE==18 || filmShift()) {
                 if(live) wfStore(i,queueMean(i));
+                return;
+            }
+            if(visMode!=0u && (studioRawWord()&8388608u)!=0u) {
+                if(live) wfStore(i,wfLoad(wfHistory(size,i)+((visMode&1u)!=0u?3u:2u)*size));
                 return;
             }
             if(windowStats()) {
@@ -2817,6 +2836,56 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
+                if(visMode!=0u && studio) {
+                    // Pixel-private within a static sample batch. No quantized
+                    // key ever certifies visibility. Signed limit encodes a
+                    // fully clear prefix (+) or a blocked suffix (-).
+                    uint row=wfHistory(size,i)+size;
+                    bool exact=(visMode&1u)!=0u;
+                    bool count=(studioRawWord()&8388608u)!=0u;
+                    uint counter=row+(exact?2u:1u)*size;
+                    F prev=wfLoad(row), flux=wfLoad(weightSlot+i);
+                    if(count) wfAcc(counter,V(1,0,0));
+                    if(exact && prev.w!=0.0 && bits(prev.x)==bits(o.x) && bits(prev.y)==bits(o.y) && bits(prev.z)==bits(o.z)) {
+                        V old=wfLoad(row+size).xyz;
+                        if(bits(old.x)==bits(direction.x) && bits(old.y)==bits(direction.y) && bits(old.z)==bits(direction.z) &&
+                           (prev.w>0.0 ? o.w<=prev.w : o.w>=-prev.w)) {
+                            if(count) wfAcc(counter,V(0,1,0));
+                            if(prev.w>0.0) wfAdd(size,i,wfLimitStudio(flux.xyz,studioBase,studio,bounce,wfNorm,true),bounce,flux.w);
+                            return;
+                        }
+                    }
+                    float inv=1.0;
+                    V estimate=V(0,0,0);
+                    if((visMode&2u)!=0u && prev.w!=0.0 && bounce>0u &&
+                       max(flux.x,max(flux.y,flux.z))*wfNorm<.04) {
+                        // Restrict positive predictions to similar directions.
+                        // The previous segment is a proposal, not a proof.
+                        V prior=exact ? wfLoad(row+size).xyz : prev.xyz;
+                        bool predictClear=prev.w>0.0 && dot(prior,direction)>.95 && o.w<=prev.w;
+                        if(predictClear || prev.w<0.0) {
+                            if(predictClear) estimate=wfLimitStudio(flux.xyz,studioBase,studio,bounce,wfNorm,true);
+                            uint coin=wfSeed(i)^sampleNo*0xe643a473u^bounce*0x1b873593u^0x83d2e39bu;
+                            if(wfRand(coin)<.5) {
+                                if(count) wfAcc(counter,V(0,0,1));
+                                if(predictClear) wfAdd(size,i,estimate,bounce,flux.w);
+                                return;
+                            }
+                            inv=2.0;
+                        }
+                    }
+                    F bounds;
+                    bool clearRay=wfVisible(o.xyz,direction,o.w,studioBase,wfFiberThreshold(i,sampleNo,bounce),attenuation,bounds);
+                    bool full=attenuation.x==1.0 && attenuation.y==1.0 && attenuation.z==1.0;
+                    wfStore(row,F(exact ? o.xyz : direction,clearRay ? (full?o.w:0.0) : -o.w));
+                    if(exact) wfStore(row+size,F(direction,0));
+                    // Signed residual after the original nonlinear limiter.
+                    if(clearRay || inv!=1.0) {
+                        V actual=clearRay ? wfLimitStudio(attenuation*flux.xyz,studioBase,studio,bounce,wfNorm,true) : V(0,0,0);
+                        wfAdd(size,i,inv*actual-estimate,bounce,flux.w);
+                    }
+                    return;
+                }
                 #ifdef WF_DX
                 if(WF_ROUTE>=19 && WF_ROUTE<=55) {
 #else
