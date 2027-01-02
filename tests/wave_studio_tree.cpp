@@ -22,7 +22,41 @@ static void testShadowSchedule() {
     for(unsigned i=0;i<64;++i) assert(((seq.word(i)>>8)&63u)==i);
 }
 
+static void testMeshProposal() {
+    struct Input {
+        std::vector<rt::Material> materials;
+        std::vector<rt::Primitive> primitives;
+    } scene;
+    scene.materials.push_back({rt::Kind::Unlit});
+    scene.materials.push_back({rt::Kind::Diffuse});
+    for(int k=1;k<=10;++k)
+        scene.primitives.push_back({rt::Shape::Triangle,0,{0,0,1},{double(k),0,0},{0,2,0}});
+    scene.primitives.push_back({rt::Shape::Triangle,1,{},{100,0,0},{0,2,0}});
+    scene.primitives.push_back({rt::Shape::Triangle,0,{},{1,0,0},{2,0,0}});
+#ifdef _WIN32
+    _putenv_s("RT_STUDIO_MESH_NEE","1");
+#else
+    setenv("RT_STUDIO_MESH_NEE","1",1);
+#endif
+    std::vector<float> data(20);
+    data[0]=1;
+    auto tree=data;
+    tree[3]=1;
+    wave_studio::meshProposal(scene,tree);
+    assert(tree.size()==20 && tree[3]==1);
+    auto lut=std::vector<float>(4096,0);
+    wave_studio::meshProposal(scene,lut);
+    assert(lut[3]==0);
+    wave_studio::meshProposal(scene,data);
+    assert(data.size()==4096 && data[3]==-8 && data[0]==1);
+    float sum=0;
+    for(int i=0;i<8;++i) {
+        sum+=float(i+3);
+        assert(data[4096-96+12*i+11]==sum);
+    }
+}
 int main() {
+    testMeshProposal();
     testShadowSchedule();
     const std::vector<std::string> names={"mapStudio0","mapStudio192","mapn4","mapStudio","mapStudio8x"};
     for(size_t i=0;i<=names.size();++i) assert(wave_studio::atlasMaterial(names,i)==(i<2));

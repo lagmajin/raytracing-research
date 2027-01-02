@@ -5433,6 +5433,7 @@ int main(int argc, char** argv) {
         if (loading.valid()) loading.get();
         if((sampling.pathOptions&2048u) && std::getenv("RT_STUDIO_NAS")) sampling.pathOptions|=1024u;
         if(sampling.pathOptions&2048u) sampling.pathOptions|=wave_studio::experiments(sampling.pathOptions)|wave_studio::fiberTable(scene,sampling.studio);
+        wave_studio::meshProposal(scene,sampling.studio);
         sampling.wrapper=&creation;
         render(scene, upload, std::move(preparedVertices), argv[2], argv[3], physical, device, queue, queueFamily,
                timestampValidBits, dumpPath, rayPlanePosition, directShaderPath, directPfmPath,

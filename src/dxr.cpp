@@ -3204,6 +3204,7 @@ int main(int argc,char** argv) {
             wave_studio::profileTree(data);
             if(std::getenv("RT_STUDIO_TIMING")) std::cerr<<"studio_sources="<<unsigned(data[0])<<" aperture="<<data[1]<<" focus="<<data[2]<<"\n";
             if(pathFlags&2048u) pathFlags|=wave_studio::fiberTable(scene,data);
+            wave_studio::meshProposal(scene,data);
             if(studioService) originalLights=data;
             studioUpload=d.upload(data.data(),data.size()*sizeof(float));
             D3D12_RESOURCE_BARRIER b{};

@@ -65,6 +65,8 @@ class Resident:
             self.proc.stdin.flush()
         logs = []
         for line in self.proc.stdout:
+            if self.stage_timing and line.startswith('mesh_nee_triangles='):
+                print(line.rstrip(), flush=True)
             if self.stage_timing and line.startswith('studio_stages_ms='):
                 self.stage_ms.append(tuple(map(float,line.strip().split('=')[1].split(','))))
             if ' cuda_handle=' in line:

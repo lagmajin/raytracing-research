@@ -117,6 +117,8 @@ def command(a,film,studio,*,inline=False,feedback=None):
                 memory=tuned[4:]
                 tuned='original'
     if studio:
+        if os.environ.get('RAY_STUDIO_MESH_NEE') == '1':
+            env['RT_STUDIO_MESH_NEE'] = '1'
         env.update(RT_STUDIO_NATIVE='1',RT_STUDIO_INDIRECT='1',RT_STUDIO_LUT='1',
                    RT_STUDIO_GLASS='1',RT_STUDIO_NORMAL='1',RT_STUDIO_NTC='quality')
         if a.backend=='dxr':

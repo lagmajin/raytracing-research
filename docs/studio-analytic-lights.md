@@ -1946,3 +1946,79 @@ combination took 2.7% less time than the earlier baseline and 4.9% less
 than the closing one. Shader variants compiled with the generated project
 commands plus the listed defines. No new CMake configure was required
 for those direct compiler invocations.
+
+## Emissive triangle NEE and BSDF-hit MIS
+
+Build Studio qualityglass and lightlayers with RT_STUDIO_MESH_NEE=ON.
+Set RAY_STUDIO_MESH_NEE=1 for tools/render.py or Resident (native
+RT_STUDIO_MESH_NEE=1). Off by default. Check the stage log for
+mesh_nee_triangles. An earlier trial with an unforwarded environment
+variable, then an overflowing table, produced identical images and did
+not count as an active test. The final table selected 8 of 20,168
+eligible Unlit triangles on each API (19.7837 square scene units).
+The eight largest by area fit in 384 bytes of the reserved 16 KiB
+Studio buffer. Upload pads to that capacity. Active analytic trees,
+full fiber LUTs and insufficient space fall back to the prior estimator.
+Rebuild on geometry changes. No dynamic refit or emissive atlas discovery.
+
+The first diffuse vertex of a camera path draws an extra connection
+on local sample indices divisible by four. Half-state, reflection bypass
+and competing research routes do not use this experiment. The area CDF
+selects one triangle shared by the light and BSDF estimators. Conditional
+on that choice, sample area uniformly. Direction density is distance
+squared divided by area times absolute light cosine. Both branches use
+the same first-hit policy, including transparent emitter traversal.
+The actual first Unlit surface supplies the radiance, possibly different
+from the proposal triangle. Other hits are left to path continuation.
+Use the masked portal PDF on both sides for masked proposals, otherwise
+a cosine proxy for the partition. The continuation already carries its
+own sampling weight. Reserve negative direction tags for the light weight
+and apply its complement only to the next Unlit hit. No adjustment of
+later scattering. Other samples use the full continuation estimator.
+No claim of unbiasedness after per-sample limiting or at FP32 boundaries.
+
+Independent implementation. Consulted [Veach and Guibas](https://graphics.stanford.edu/papers/combine/)
+and [Cycles triangle sampling](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/light/triangle.h)
+(Apache-2.0). No third-party source copied or run.
+
+Classroom settings as above, primary portal ON, sun NEE only, no exposure
+or scene-specific edits. RTX 4070 Ti. Release executables via MSBuild,
+DXC and glslang using generated commands plus experimental defines.
+512 spp (32 x 16), 1920 x 1080, depth 5, three resident draws per mode.
+Median GPU ms excludes setup, OIDN and saving. Linear RGB RMSE against
+the existing Cycles 512 EXR. Values DXR / Vulkan, one seed.
+
+|trial|GPU ms|RMSE|
+|---|---|---|
+|initial OFF|5253.52 / 4179.87|.108773 / .108765|
+|reuse continuation for area draw|5239.54 / 4183.48|.109859 / .109850|
+|separate ray, summed density|5540.05 / 4347.25|.108637 / .108629|
+|conditional every sample|5414.86 / 4234.15|.108713 / .108705|
+|conditional quarter rate, matched masked PDF|5335.84 / 4062.40|.108751 / .108743|
+
+Only the last candidate is retained. Matched 48 spp light-layer diagnostic
+(the separate layer path caps at 64 spp), top-right 480 x 270 linear Y:
+
+|source|direct|indirect|
+|---|---|---|
+|Cycles|.334430|.208198|
+|DXR OFF / ON|.301290 / .301320|.207892 / .207839|
+|Vulkan OFF / ON|.301300 / .301329|.207876 / .207814|
+
+The first trial with a shared ray increased total window luminance but
+reduced direct Y to .27987. Rejected. Final 512 spp window Y .501571 /
+.501570 vs Cycles .542127. Display MAE (color-only OIDN, Standard)
+6.963 / 6.966 vs 6.965 / 6.968 OFF. No meaningful recovery. Check
+per-source visibility and throughput before assuming proposal choice
+explains a difference in mean. No equal-quality speed claim.
+
+Standalone wave_studio_tree tests passed (Clang C++20). No full suite.
+Issues #52 and sub1 #22 unchanged. New sub1 commits 4fe8521 and d658bda
+concern Jacobi rotations and cleanup, unrelated to the estimator.
+Source sweep still blocked at ingowald/optix7course master (422).
+
+Closing OFF rerun with the same final shaders, identical scene and only
+the runtime switch changed, matched the initial OFF PFM hashes on both
+APIs. DXR OFF 5267.60 ms vs ON 5335.84 (+1.30%). Vulkan OFF 4093.61 ms
+vs ON 4062.40 (-0.76%). The shifts are smaller than the OFF run ranges.
+No default adoption.

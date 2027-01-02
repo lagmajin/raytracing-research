@@ -1,4 +1,5 @@
 #pragma once
+#include "rt.hpp"
 #include "pipeline_store.hpp"
 #include "studio_slice.hpp"
 #include "fiber_frames.hpp"
@@ -635,6 +636,46 @@ inline void stages(const uint64_t* ticks,unsigned count,double scale,uint64_t ma
     std::cerr<<"studio_stages_ms="<<ms[0]<<","<<ms[1]<<","<<ms[2]<<"\n";
 }
 constexpr unsigned bytes=1024*16;
+// Optional area CDF in the unused tail of the Studio buffer. A negative
+// count marks a linear light list, retaining all legacy tree predicates.
+template<class Scene>
+inline void meshProposal(const Scene& scene,std::vector<float>& data) {
+    if(!std::getenv("RT_STUDIO_MESH_NEE") || data.size()<4 || data[3]!=0 ||
+       data.size()>=4096) return;
+    // Bound reverse density work. Omitted triangles remain reachable
+    // through the cosine branch (no change to scene visibility).
+    const size_t capacity=std::min<size_t>(8,(4096-data.size())/12);
+    if(!capacity) return;
+    struct Entry { double area; size_t index; };
+    std::vector<Entry> selected;
+    size_t eligible=0;
+    for(size_t i=0;i<scene.primitives.size();++i) {
+        const auto& f=scene.primitives[i];
+        if(f.shape!=rt::Shape::Triangle || scene.materials[f.material].kind!=rt::Kind::Unlit) continue;
+        double area=.5*rt::length(rt::cross(f.u,f.v));
+        if(!(area>1e-12) || !std::isfinite(area)) continue;
+        ++eligible;
+        if(selected.size()==capacity && area<=selected.front().area) continue;
+        auto pos=std::upper_bound(selected.begin(),selected.end(),area,
+            [](double x,const Entry& e){return x<e.area;});
+        selected.insert(pos,{area,i});
+        if(selected.size()>capacity) selected.erase(selected.begin());
+    }
+    std::vector<float> table;
+    double sum=0;
+    for(const auto& e:selected) {
+        const auto& f=scene.primitives[e.index];
+        if(!std::isfinite(float(sum+e.area))) return;
+        sum+=e.area;
+        for(auto v:{f.p,f.u,f.v}) table.insert(table.end(),{float(v.x),float(v.y),float(v.z),0.f});
+        table.back()=float(sum);
+    }
+    if(table.empty()) return;
+    data.resize(4096);
+    data[3]=-float(table.size()/12);
+    std::copy(table.begin(),table.end(),data.end()-table.size());
+    if(std::getenv("RT_STUDIO_TIMING")) std::cerr<<"mesh_nee_triangles="<<-data[3]<<" eligible="<<eligible<<" area="<<sum<<"\n";
+}
 // Last 256 float4s are unused by small light trees. Heterogeneous
 // transmission or insufficient room keeps the analytic shader.
 template<class Scene>

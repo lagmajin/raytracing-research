@@ -1040,10 +1040,41 @@ void wfEmissionFeedback(uint base,uint size,uint i,uint sampleNo,V dir,float dis
     history.w=float((word&~(3u<<shift))|(state<<shift));
     wfStore(address,history);
 }
+#ifdef WF_MESH_NEE
+uint wfPickTriangle(uint base,uint count,inout uint key) {
+    uint first=base+1024u-3u*count;
+    float target=wfRand(key)*wfLoad(base+1023u).w;
+    uint lo=0u,hi=count-1u;
+    while(lo<hi) {
+        uint mid=(lo+hi)>>1u;
+        if(wfLoad(first+3u*mid+2u).w<=target) lo=mid+1u;
+        else hi=mid;
+    }
+    return first+3u*lo;
+}
+// Condition both estimates on the same sampled triangle. The CDF
+// selects a complete estimator, so it cancels from the MIS partition.
+float wfMeshDensity(uint j,V p,V dir) {
+    V u=wfLoad(j+1u).xyz,v=wfLoad(j+2u).xyz;
+    V h=cross(dir,v);
+    float det=dot(u,h);
+    if(det==0.0) return 0.0;
+    V r=p-wfLoad(j).xyz;
+    float x=dot(r,h)/det;
+    if(x<0.0 || x>1.0) return 0.0;
+    V s=cross(r,u);
+    float y=dot(dir,s)/det;
+    float t=dot(v,s)/det;
+    return t>0.0 && y>=0.0 && x+y<=1.0 ? 2.0*t*t/abs(det) : 0.0;
+}
+V wfMeshDraw(uint j,V p,float a,float b) {
+    return wfLoad(j).xyz-p+sqrt(a)*((1.0-b)*wfLoad(j+1u).xyz+b*wfLoad(j+2u).xyz);
+}
+#endif
 // Conditional mixture: choose a textured-emission cluster first, then
 // evaluate both densities for that cluster. The sample still traverses
 // the scene normally. No extra unoccluded radiance is added.
-void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint historySlot,V albedo,bool primary,
+void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint historySlot,V albedo,bool primary,bool densityOnly,
                      inout V dir,inout V throughput,inout float pdf) {
     if(count<4u) return;
     // A thin, axis-aligned window bound is a proposal only. Rays still
@@ -1110,7 +1141,7 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
             float first=left*(xn-x0);
             float total=first+right*(x1-xn);
             if(!(total>1e-8) || min(left,right)<=0.0) return;
-            if(wfRand(key)<q) {
+            if(!densityOnly && wfRand(key)<q) {
                 float r=a*total;
                 bool neg=r<first;
                 float x=neg ? x0+r/left : xn+(r-first)/right;
@@ -1693,6 +1724,28 @@ bool wfIntersect(V o,V d,out F h,out F a,out uint k) {
     if((wfFlags()&2048u)!=0u) return wfNative(o,d,1e30,false,0.0,-1.0,h,a,k);
     if((wfFlags()&1024u)!=0u) return wfTubeTrace(o,d,1e30,h,a,k);
     return wfProxyHit(o,d,1e-6,1e30,h,a,k);
+}
+bool wfPassEmitters(bool live,V org,V dir,uint bounce,inout F hit,inout F attr,inout uint bin) {
+    // Transparent front faces do not consume a bounce.
+    for(uint passIndex=0u;live && bin==3u && passIndex<8u;++passIndex) {
+        bool backSide=dot(hit.xyz,dir)>=0.0;
+#ifdef WF_DX
+        Material portal=materials[bits(attr.z)];
+        float code=portal.ior;
+        if(portal.kind!=5u || code>=0.0) break;
+#else
+        MaterialData portal=sceneMaterial(bits(attr.z));
+        float code=portal.diffuse.w;
+        if(portal.kind!=2u || code>=0.0) break;
+#endif
+        if(code==-5.0) break; // two-sided emitter, invisible only to shadow rays
+        if(backSide && !(bounce==0u && (code==-2.0 || code==-4.0))) break;
+        // Scale the offset at long range, preserving thin gaps up close.
+        float stepT=max(hit.w+1e-6,hit.w*(1.0+1.1920929e-7));
+        live=wfIntersect(org+stepT*dir,dir,hit,attr,bin);
+        if(live) hit.w+=stepT;
+    }
+    return live;
 }
 // Native-only shadow path. Keep colored fiber transmission and the LUT.
 V wfNativeShadow(V o,V d,float limit,uint studioBase,float threshold) {
@@ -2799,28 +2852,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
             wfCountRay(size,i,bounce==0u ? V(1,0,0) : V(0,1,0));
             live=wfIntersect(o.xyz,d.xyz,hit,attr,bin);
-            // Backfacing -> Emission, front -> unit Transparent. Continue the
-            // same ray without consuming a BSDF sample or another bounce.
-            if(studio) {
-                for(uint passIndex=0u;live && bin==3u && passIndex<8u;++passIndex) {
-                    bool backSide=dot(hit.xyz,d.xyz)>=0.0;
-#ifdef WF_DX
-                    Material portal=materials[bits(attr.z)];
-                    float code=portal.ior;
-                    if(portal.kind!=5u || code>=0.0) break;
-#else
-                    MaterialData portal=sceneMaterial(bits(attr.z));
-                    float code=portal.diffuse.w;
-                    if(portal.kind!=2u || code>=0.0) break;
-#endif
-                    if(code==-5.0) break; // two-sided emitter, invisible only to shadow rays
-                    if(backSide && !(bounce==0u && (code==-2.0 || code==-4.0))) break;
-                    // Scale the offset at long range, preserving thin gaps up close.
-                    float stepT=max(hit.w+1e-6,hit.w*(1.0+1.1920929e-7));
-                    live=wfIntersect(o.xyz+stepT*d.xyz,d.xyz,hit,attr,bin);
-                    if(live) hit.w+=stepT;
-                }
-            }
+            if(studio) live=wfPassEmitters(live,o.xyz,d.xyz,bounce,hit,attr,bin);
 #ifdef WF_REFLECT_CLEAR
             if(studio && bounce>0u && (d.w==0.0 || d.w==2.0)) {
                 for(uint layer=0u;live && bin==3u && layer<8u;++layer) {
@@ -3581,6 +3613,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #ifdef WF_RECEIVER_GUIDE
             float emitterTag=1.0;
 #endif
+#ifdef WF_MESH_NEE
+            float meshWeight=0.0;
+#endif
 #if defined(WF_TERMINAL_SELECT) && WF_TERMINAL_SELECT >= 2
             if(studio && last && kind<3u) {
                 // Emission has already been accumulated. Leave this lane
@@ -3592,7 +3627,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 // must not begin a new scattering event or lamp draw.
             } else if(kind>=3u) {
                 if(kind==4u) {
-                    V emitted=wfLimitStudio(beta*tint,studioBase,studio,max(1u,bounce)-1u,1.0,false);
+                    V meshValue=beta*tint;
+#ifdef WF_MESH_NEE
+                    // Negative tags encode minus the light weight. Only the
+                    // endpoint emission competes, never subsequent scattering.
+                    if(bounce==1u && d.w<0.0) meshValue*=1.0+d.w;
+#endif
+                    V emitted=wfLimitStudio(meshValue,studioBase,studio,max(1u,bounce)-1u,1.0,false);
                     wfAdd(size,i,emitted/wfNorm,bounce,0.0);
 #ifdef WF_LIGHT_LAYERS
                     wfRecordEmission(size,i,bounce,emitted/wfNorm,d.w);
@@ -3688,7 +3729,56 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     if(studio && !last && finish==0u && wfResearch()==0u)
                         wfEmissionGuide(studioBase,uint(wfLoad(studioBase).x),
                             wfSeed(i)^sampleNo*0xa8f13c91u^bounce*0x53dd792bu^0xc32a74e1u,
-                            p,n,a,b,bounce==0u ? wfHistory(size,i) : 0u,tint,bounce==0u,nextDir,beta,pdf);
+                            p,n,a,b,bounce==0u ? wfHistory(size,i) : 0u,tint,bounce==0u,false,nextDir,beta,pdf);
+#if defined(WF_MESH_NEE) && !defined(WF_REFLECT_CLEAR)
+                    if(studio && bounce==0u && !last && finish==0u && wfResearch()==0u &&
+                       wfLoad(studioBase).w<0.0 && (wfFlags()&4u)==0u && (sampleNo&3u)==0u) {
+                        uint nm=uint(-wfLoad(studioBase).w);
+                        uint rng=wfSeed(i)^sampleNo*0xfaf13c91u^0x73346b13u;
+                        float ra=wfRand(rng),rb=wfRand(rng);
+                        uint tri=wfPickTriangle(studioBase,nm,rng);
+                        V delta=wfMeshDraw(tri,p,ra,rb);
+                        uint nl=uint(wfLoad(studioBase).x);
+                        bool masked=nl>=7u && wfLoad(studioBase+10u).w==-1831.0 &&
+                            wfLoad(studioBase+27u).w<=-1048576.0 && wfLoad(studioBase+27u).w>-2097152.0;
+                        // Balance against the actual masked continuation PDF.
+                        // Other guides use a cosine partition on both sides.
+                        float cb=masked ? pdf : max(0.0,dot(n,nextDir))*.318309886;
+                        float pm=wfMeshDensity(tri,p,nextDir);
+                        meshWeight=pm/max(1e-20,pm+cb);
+                        if(dot(n,delta)>0.0) {
+                            V wi=normalize(delta);
+                            V origin=p+offsetNormal*(dot(offsetNormal,wi)<0.0 ? -1e-5 : 1e-5);
+                            F mh,ma;
+                            uint mb;
+                            wfCountRay(size,i,V(0,0,1));
+                            bool found=wfIntersect(origin,wi,mh,ma,mb);
+                            if(wfPassEmitters(found,origin,wi,1u,mh,ma,mb) && mb==3u) {
+                                V mn=dot(mh.xyz,wi)<0.0 ? mh.xyz : -mh.xyz;
+                                V ax,gl,tr;
+                                uint finishM,kindM;
+                                float roughM,iorM,skinM,metalM;
+                                V le=wfSurface(ma,wi,mn,ax,finishM,roughM,kindM,iorM,gl,skinM,metalM,tr);
+                                if(kindM==4u) {
+                                    float pl=wfMeshDensity(tri,p,wi);
+                                    float c=max(0.0,dot(n,wi))*.318309886;
+                                    if(pl>0.0) {
+                                        float other=c;
+                                        if(masked) {
+                                            V probe=wi,unused=V(1,1,1);
+                                            wfEmissionGuide(studioBase,nl,0u,p,n,0.0,0.0,0u,tint,true,true,probe,unused,other);
+                                        }
+                                        V light=wfLimitStudio(incoming*tint*le*(c/(pl+other)),studioBase,true,0u,1.0,false)/wfNorm;
+                                        wfAdd(size,i,light,1u,0.0);
+#ifdef WF_LIGHT_LAYERS
+                                        wfRecordEmission(size,i,1u,light,0.0);
+#endif
+                                    }
+                                }
+                            }
+                        }
+                    }
+#endif
                     if(bounce==0u && !last && finish==0u && skin==0.0 && (wfResearch()&229376u)!=0u &&
                        ((wfResearch()&4194304u)==0u || (metal<=0.0 && abs(hit.w-wfLoad(studioBase).z)*wfLoad(studioBase).y<.002*hit.w))) {
                         uint j=wfHistory(size,i);
@@ -4895,6 +4985,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         wfStore(addr,F(wfLoad(addr).xyz,share));
                     }
                     float rayTag=kind!=0u ? 1.0 : 0.0;
+#ifdef WF_MESH_NEE
+                    if(meshWeight>0.0) rayTag=-meshWeight;
+#endif
 #if defined(WF_GLASS_PATH_TYPE) || (defined(WF_EMISSION_AUDIT) && !defined(WF_REFLECT_CLEAR))
                     // Both delta tags retain the emitter MIS bypass. A glass
                     // reflection, including TIR, is still a Blender reflection.
