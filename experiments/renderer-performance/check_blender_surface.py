@@ -164,7 +164,19 @@ with TemporaryDirectory() as tmp:
     assert np.all(descriptor()==1)
     print('Constant tile extraction and fallback passed')
 
-    from blender_studio import pack_studio_tiles
+    from blender_studio import pack_studio_tiles, pack_mix_normals
+    for peak,code,scale in [(0.0,'.9921875',4064),(1/32,'.9921875',4064),(.5,'.984375',254),(.51,'.96875',None)]:
+        extra=np.full((1,3,3),.5,dtype='f')
+        expected=np.array([-peak,0,peak])
+        extra[0,:,1]=(1+expected)/2
+        original=extra.copy()
+        assert pack_mix_normals(extra)==code
+        if scale:
+            q=np.rint(extra[0,:,1]*255)
+            assert q[1]==128 and np.max(abs((q-128)/scale-expected))<=.501/scale
+            assert np.array_equal(original[:,:,0],extra[:,:,0])
+        else:
+            assert np.array_equal(original,extra)
     def packed(tag,boost=False):
         path=Path(tmp)/'map.pfm'
         path.write_bytes(b'PF\n4 4\n-1.0\n'+atlas.tobytes())

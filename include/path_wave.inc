@@ -3995,9 +3995,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     V delta=max(abs(apertureCenter-org)-extent,V(0,0,0));
                                     float r2=dot(extent,extent.yzx);
                                     float nearWindow=r2/max(1e-8,r2+dot(delta,delta));
-                                    // Fractional sun ID reserves the daylight bonus for indirect draws.
+                                    // Half ID reserves the bonus for indirect draws, quarter ID tempers it.
                                     float sun=lightCount>=7u ? wfLoad(studioBase+26u).w : 0.0;
-                                    bool preferSun=lightCount>=7u && (bounce>0u || (nearWindow>.96 && sun>0.0 && sun==floor(sun)));
+                                    bool preferSun=lightCount>=7u && (bounce>0u || (nearWindow>.96 && sun>0.0 && sun-floor(sun)!=.5));
                                     float slot=bounce==0u ? wfLoad(studioBase+23u).w : 0.0;
                                     // Negative exact 24-bit payload: dominant, local,
                                     // two loss leaders, two 1/64 probability budgets.
@@ -4027,6 +4027,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                             if(bounce>0u && finish==0u && wfLoad(studioBase+27u).w<=-1048576.0)
                                                 mass*=nearWindow;
                                             if(bounce==0u) mass=.6875*sqrt(cosine);
+                                            else if(sun-floor(sun)==.25) mass*=.875;
+                                            else if(sun-floor(sun)==.75) mass=min(.9375,mass*1.125);
                                         }
                                     }
                                     // Distance to the rectangle, not its centroid. Narrow
@@ -4178,33 +4180,38 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     omega=wfSolidRect(center.xyz-org,Uaxis,Vaxis,u,v);
                                 if(WF_ROUTE==17 && center.w==0.0 && finish==0u)
                                     areaDensity=wfProjectedQuad(center.xyz-org,Uaxis,Vaxis,n,u,v);
-                                dir=center.xyz+(u-.5)*Uaxis+(v-.5)*Vaxis-org;
-                                dist=max(1e-6,length(dir)); dir/=dist;
-                                float factor=center.w>0. ? 1. : max(0.,dot(cross(Uaxis,Vaxis),-dir));
                                 F flux=wfLoad(j+3u);
-                                float attenuation=factor/(dist*dist)/areaDensity;
-                                // Cosine and inverse square cancel against the
-                                // area density. The tree probability stays separate.
-                                if(omega>0.0) attenuation=omega;
+                                float attenuation;
                                 if(center.w==2.0) {
-                                    // Irradiance on a plane normal to the sun. Projected
-                                    // cap density is cos(theta)/(pi*sin(radius)^2).
-                                    float sin2=u*flux.w*flux.w;
-                                    dir=wfCosine(center.xyz,sin2,v);
-                                    attenuation=1.0/sqrt(max(1e-12,1.0-sin2));
+                                    // Uniform solid angle, normalized for unit irradiance at normal
+                                    // incidence. sin^2/(1+cos) avoids cancellation for small disks.
+                                    float s2=flux.w*flux.w;
+                                    float inv=1.0/(1.0+sqrt(max(0.0,1.0-s2)));
+                                    float t=u*s2*inv;
+                                    dir=wfCosine(center.xyz,t*(2.0-t),v);
+                                    attenuation=2.0*inv;
                                     dist=1e30;
-                                } else if(center.w>0.0 && flux.w>0.0) {
-                                    // Receiver-facing disk, sampled in projected solid angle.
-                                    // p(direction)=cos(theta)/(pi*sin(thetaMax)^2).
-                                    float range2=dist*dist+flux.w*flux.w;
-                                    float sin2=u*flux.w*flux.w/range2;
-                                    float cs=sqrt(max(1e-12,1.0-sin2));
-                                    dir=wfCosine(dir,sin2,v);
-                                    dist/=cs;
-                                    attenuation=1.0/(range2*cs);
+                                } else {
+                                    dir=center.xyz+(u-.5)*Uaxis+(v-.5)*Vaxis-org;
+                                    dist=max(1e-6,length(dir)); dir/=dist;
+                                    float factor=center.w>0. ? 1. : max(0.,dot(cross(Uaxis,Vaxis),-dir));
+                                    attenuation=factor/(dist*dist)/areaDensity;
+                                    // Cosine and inverse square cancel against the
+                                    // area density. The tree probability stays separate.
+                                    if(omega>0.0) attenuation=omega;
+                                    if(center.w>0.0 && flux.w>0.0) {
+                                        // Receiver-facing disk, sampled in projected solid angle.
+                                        // p(direction)=cos(theta)/(pi*sin(thetaMax)^2).
+                                        float range2=dist*dist+flux.w*flux.w;
+                                        float sin2=u*flux.w*flux.w/range2;
+                                        float cs=sqrt(max(1e-12,1.0-sin2));
+                                        dir=wfCosine(dir,sin2,v);
+                                        dist/=cs;
+                                        attenuation=1.0/(range2*cs);
+                                    }
+                                    if(center.w==0.0) smoothing=max(0.0,-flux.w);
+                                    if(smoothing>0.0) attenuation*=dist*dist/(dist*dist+smoothing);
                                 }
-                                if(center.w==0.0) smoothing=max(0.0,-flux.w);
-                                if(smoothing>0.0) attenuation*=dist*dist/(dist*dist+smoothing);
                                 w=flux.xyz*attenuation*(total/(chosen*float(lightCount)));
                                 // Resample the two unshadowed estimates, not visibility.
                                 // w already contains the reciprocal discrete proposal.

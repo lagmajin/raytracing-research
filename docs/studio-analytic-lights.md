@@ -1692,3 +1692,93 @@ is not a resident timing. Tested exported scenes with metadata substitutions
 and verified proposal generation and atlas packing independently.
 Issue heads #52 and sub1 #22 unchanged, sub1 63cb3cd. The source sweep
 still stops at the unavailable ingowald/optix7course master branch.
+
+## Distant sun and small tangent normals
+
+The source sun has shadows and MIS enabled, full angle 0.02999775 rad.
+[Cycles distant sampling](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/light/distant.h)
+draws a uniform cone. [Normalization](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/scene/light.cpp#L1169-L1182)
+for a normalized lamp divides by projected solid angle.
+[Cycles surface NEE](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/integrator/shade_surface.h#L342-L344)
+includes MIS in the contribution. The Studio explicit sun has no matching
+BSDF-hit estimator. Do not apply an unmatched MIS discount to its NEE.
+For equal sample counts, cosine-only competitor, sun selection p=.05,
+half angle a, the PDF ratio is at most 4 sin²(a/2)/p. The power heuristic
+discount is below .0021% for this diffuse case, not a bound for glossy
+or specular paths. With a limit C and nonnegative fixed contribution x,
+p min(x/p,C)=min(x,p C). Changing p can change the clipped mean even
+when the MIS discount is tiny.
+
+Studio now draws the normalized sun using t = u sin²(a)/(1+cos(a)),
+sin²(theta) = t(2-t), weight 2/(1+cos(a)). This avoids small angle
+subtraction and skips finite-light distance normalization. The old
+projected distribution and new one have equal unclamped normal irradiance.
+This does not implement a second estimator for solar disk hits.
+
+Use --studio-fine-mix-normals with --studio-boost-gloss-16x and the
+existing packed stratified settings. At export, bound both tangent
+components over the complete mixed material atlas. For peaks <=1/32
+or <=1/2, encode 128 + (4064 or 254) x. Fall back to ordinary XY if
+wider. Same two bytes, one scale per filtered tile. Skip tangent
+reconstruction for decoded flat normals. See [Mikkelsen](https://jcgt.org/published/0009/03/04/)
+for background on surface gradients. No external code imported.
+On the twelve qualifying atlases, simulated nearest-byte XY RMSE ranged
+.00227–.00386 before and .000031–.00114 after. This checks component
+quantization only. It does not establish a corresponding image gain.
+
+Use studio_lamp_energy.py SCENE --write-proposal tempered-sun or
+strong-sun to multiply the secondary bonus by .875 or 1.125 (cap .9375).
+The primary proposal, emitter power and uniform support remain unchanged.
+These optional modes are encoded by quarter and three-quarter ID offsets.
+Tests use copies of the previous 16x export with the new packer applied
+to its float normal tiles. No evaluation regions enter shader decisions.
+The indirect-off control only clears the indirect clamp in the WFL.
+
+### Factorial check in Cycles
+
+Run cycles_area_probe.py main.blend scratch.exr sun EXR_PYTHON with bpy
+4.3.0 and OptiX. RTX 4070 Ti, 1920x1080, 32 spp, depth 5, tree off,
+direct cap 5.5, no adaptive sampling or denoising. Each run isolates
+the sun via a light group. Source MIS is enabled. Mean linear Y:
+
+|MIS|indirect limit|sun full|sun upper right|beauty upper right|
+|---|---:|---:|---:|---:|
+|on|3|.029903115|.042608655|.542499108|
+|off|3|.029903136|.042608665|.542499118|
+|on|off|.049688018|.157713101|.691456138|
+|off|off|.049696995|.157713734|.691456770|
+
+At this seed, MIS barely changes the capped mean. Removing the indirect
+limit increases the sun group's upper-right Y by .11510. Studio's
+unlimited indirect experiment increases local beauty by only .04818
+at 512 spp. The lower sensitivity is evidence to investigate indirect
+transport, not an equal-spp comparison or proof that a specific path
+is missing. Do not remove the clamp or brighten the lamp.
+
+### Resident GPU results
+
+RTX 4070 Ti, Release, same 512 spp 32x16 depth-5 resident benchmark and
+stage timings as above. Prior 16x is archived, not interleaved. Three draws
+per variant. Window (1440,0,480,270) RGB RMSE versus stored linear Cycles
+1024 spp, window display MAE versus stored Standard OIDN Cycles 512 spp.
+DXR / Vulkan pairs. Times exclude setup, readback, denoising and file I/O.
+
+|mode|ms|window RMSE|window display MAE|
+|---|---|---|---|
+|prior 16x|5375.52 / 4249.29|.219731 / .219719|12.568 / 12.567|
+|no indirect clamp|5588.98 / 4266.19|.311362 / .312005|13.347 / 13.340|
+|fine normals|5318.51 / 4242.86|.219731 / .219720|12.568 / 12.567|
+|fine + uniform cone|5295.27 / 4250.14|.219731 / .219720|12.568 / 12.568|
+|fine + cone + strong|5284.83 / 4254.79|.223816 / .223805|12.653 / 12.650|
+|fine + cone + tempered|5287.39 / 4254.31|.216217 / .216209|12.461 / 12.459|
+
+Tempered reduces full-frame RMSE from .110237/.110226 to .109308/.109298,
+but window mean Y drops from .53384 to .52818 vs .54196 reference.
+Strong reaches .53889 yet increases error. Neither proposal becomes
+default. On the small leather detail, vertical display difference changed
+1.330/1.335 to 1.236/1.303 vs 1.057, MAE 1.914/1.850 to 1.839/1.855.
+Keep packing optional. Material stage median 3404.40/2219.02 to
+3341.11/2226.83 ms. No Vulkan speedup established. One seed and
+different measurement blocks cannot establish sustained throughput.
+Sub1 63cb3cd and issue heads #52/#22 unchanged. Source sweep stopped
+at ingowald/optix7course master. No source revision advanced.

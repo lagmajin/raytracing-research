@@ -107,7 +107,7 @@ def allocation(rows,before,after,budget=4,raw=False):
 
 def proposal_profile(rows,mode):
     """Ablate discrete lamp bonuses independently of emitter sampling and clamp."""
-    if mode not in ('sun-only','indirect-sun','uniform'):
+    if mode not in ('sun-only','indirect-sun','uniform','tempered-sun','strong-sun'):
         raise ValueError('Unknown proposal')
     count=int(rows[0].split()[0])
     if count<7 or float(rows[3].split()[7])!=-1831:
@@ -118,9 +118,14 @@ def proposal_profile(rows,mode):
     index=float(sky[7])
     if not index.is_integer() or not 0<=index<=count:
         raise ValueError('Expected original sun ID')
-    primary[11]='0'
+    if mode not in ('tempered-sun','strong-sun'):
+        primary[11]='0'
     if mode=='uniform':
         sky[7]='0'
+    elif mode=='strong-sun' and index:
+        sky[7]=str(index+.75)
+    elif mode=='tempered-sun' and index:
+        sky[7]=str(index+.25)
     elif mode=='indirect-sun' and index:
         sky[7]=str(index+.5)
     result[6]=' '.join(primary)

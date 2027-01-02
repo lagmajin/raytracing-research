@@ -1,4 +1,4 @@
-"""Compare single area light settings. Output EXR is overwritten for each case."""
+"""Compare a single area light or distant sun. Output EXR is overwritten for each case."""
 import sys
 from pathlib import Path
 import bpy
@@ -33,7 +33,8 @@ import math
 
 obj = bpy.data.objects[name]
 lamp = obj.data
-assert lamp.type == 'AREA'
+if lamp.type not in ('AREA','SUN'):
+    raise ValueError('Expected an area light or sun')
 for layer in s.view_layers:
     layer.lightgroups.add(name='Target')
 obj.lightgroup = 'Target'
@@ -42,16 +43,18 @@ power, shadow, mis = lamp.energy, lamp.use_shadow, lamp.cycles.use_multiple_impo
 direct, indirect = s.cycles.sample_clamp_direct, s.cycles.sample_clamp_indirect
 print('MEASURE source', power, shadow, mis, direct, indirect, flush=True)
 variants = ('base', 'unlimited', 'flip', 'shadow', 'mis', 'half', 'tree', 'half_unlimited')
+if lamp.type=='SUN':
+    variants=('base','mis','indirect_off','mis_indirect_off')
 for case in cases or variants:
     if case not in variants:
         raise ValueError(case)
     unlimited = case in ('unlimited', 'half_unlimited')
     s.cycles.use_light_tree = case == 'tree'
     s.cycles.sample_clamp_direct = 0 if unlimited else direct
-    s.cycles.sample_clamp_indirect = 0 if unlimited else indirect
+    s.cycles.sample_clamp_indirect = 0 if unlimited or case.endswith('indirect_off') else indirect
     lamp.energy = power * (0.5 if case.startswith('half') else 1)
     lamp.use_shadow = not shadow if case == 'shadow' else shadow
-    lamp.cycles.use_multiple_importance_sampling = not mis if case == 'mis' else mis
+    lamp.cycles.use_multiple_importance_sampling = not mis if case in ('mis','mis_indirect_off') else mis
     obj.matrix_world = matrix @ Matrix.Rotation(math.pi, 4, 'X') if case == 'flip' else matrix
     bpy.ops.render.render(write_still=True)
     subprocess.run([python, '-c', """
@@ -60,5 +63,5 @@ f = OpenEXR.File(sys.argv[1])
 for k, v in f.channels().items():
     if 'Combined' in k:
         y = v.pixels[:,:,:3] @ [.2126,.7152,.0722]
-        print('MEASURE',sys.argv[2],k,y.mean(),y.max(),(y>0).mean())
+        print('MEASURE',sys.argv[2],k,y.mean(),y.max(),(y>0).mean(),'upper_right_quarter',y[:y.shape[0]//4,3*y.shape[1]//4:].mean())
 """, s.render.filepath, case], check=True)

@@ -268,12 +268,17 @@ vec3 wfSurface(vec4 a,vec3 ray,inout vec3 ng,out vec3 axis,out uint finish,out f
             extra.r=.75;
         }
         skin=props.b;
-        bool packedMix=m.diffuse.r==.375 || m.diffuse.r==.625 || m.diffuse.r==.875 || m.diffuse.r==.9375 || m.diffuse.r==.96875;
+        // Signed XY around byte 128. Restore slopes after bilinear interpolation.
+        bool narrowMix=m.diffuse.r==.984375 || m.diffuse.r==.9921875;
+        if(narrowMix) {
+            extra.gb=.5+(extra.gb*255.0-128.0)*(m.diffuse.r==.9921875 ? 0.5/4064.0 : 0.5/254.0);
+        }
+        bool packedMix=narrowMix || m.diffuse.r==.375 || m.diffuse.r==.625 || m.diffuse.r==.875 || m.diffuse.r==.9375 || m.diffuse.r==.96875;
         bool painted=packedMix || (extra.r>.999 && extra.g<.001 && (abs(extra.b-.45)<.006 || abs(extra.b-.55)<.006) && skin==0.0);
         if(packedMix) {
             // Use tint and slopes in place, without a round trip via emission.
             transmission.x=-5.0-clamp(extra.r,0.0,1.0);
-            transmission.z=m.diffuse.r==.96875 ? 4.0 : m.diffuse.r==.9375 ? 3.0 : m.diffuse.r==.875 ? 2.0 : m.diffuse.r==.625 ? 1.0 : 0.0;
+            transmission.z=(narrowMix || m.diffuse.r==.96875) ? 4.0 : m.diffuse.r==.9375 ? 3.0 : m.diffuse.r==.875 ? 2.0 : m.diffuse.r==.625 ? 1.0 : 0.0;
             extra.r=1.0;
             glow*=0.0;
         } else if(painted) {
@@ -307,7 +312,7 @@ vec3 wfSurface(vec4 a,vec3 ray,inout vec3 ng,out vec3 axis,out uint finish,out f
                     glow*=0.0;
                 }
 #endif
-                if(extra.g+extra.b>0.0 && floatBitsToUint(a.w)!=0xffffffffu) {
+                if((narrowMix ? abs(extra.g-.5)+abs(extra.b-.5)>1e-7 : extra.g+extra.b>0.0) && floatBitsToUint(a.w)!=0xffffffffu) {
                     uint idG=floatBitsToUint(a.w);
                     TriangleData face=triangles[idG];
                     uint j=idG*3u*vertexStrideWords+normalWord+3u;

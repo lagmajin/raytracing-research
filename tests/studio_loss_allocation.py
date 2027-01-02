@@ -71,10 +71,39 @@ def test_proposals():
         assert float(result[6].split()[11])==0
         assert float(result[7].split()[7])==expected
         assert rows[:6]==result[:6] and rows[8:]==result[8:]
+    for mode,expected in [('tempered-sun',2.25),('strong-sun',2.75)]:
+        result=proposal_profile(rows,mode)
+        assert result[6]==rows[6]
+        assert float(result[7].split()[7])==expected
     assert float(rows[6].split()[11])==10+9/256
 
 
+def test_sun_cone():
+    # Normal-incidence irradiance is independent of the normalized disk size.
+    u=(np.arange(8192,dtype=np.float32)+.5)/8192
+    for sine in (0.,1e-5,.015,.5,1.):
+        s2=np.float32(sine*sine)
+        inv=np.float32(1)/(np.float32(1)+np.sqrt(np.float32(1)-s2))
+        t=u*s2*inv
+        sin2=t*(2-t)
+        assert np.all((sin2>=0)&(sin2<=1))
+        cosine=np.sqrt(1-sin2)
+        assert abs(np.mean(cosine*2*inv,dtype=np.float64)-1)<2e-6
+        if sine:
+            assert sin2[-1]>0
+    # Fixed nonnegative contribution. A matched proposal ratio preserves
+    # the unclamped mean but not the result of clipping after division.
+    p=np.array([.1,.25,.5])
+    x=.4
+    assert np.allclose(p*(x/p),x)
+    assert np.allclose(p*np.minimum(x/p,1),[.1,.25,.4])
+    # Pure cosine BSDF, equal sample counts, power heuristic.
+    ratio=4*np.sin(.029997749254107475/4)**2/.05
+    assert 0 < 1-1/(1+ratio**2) < 2.1e-5
+
+
 if __name__=='__main__':
+    test_sun_cone()
     test_proposals()
     test_spatial()
     test_allocation()

@@ -1140,7 +1140,18 @@ def constant_tiles(path,float_mix=False):
         values=np.rint(values*255)/255
     return ' '.join(format(x,'.9g') for x in (tag,*values))
 
-def pack_studio_tiles(scene, stratify=False, boost=False):
+def pack_mix_normals(extra):
+    """Reserve zero at code 128, with a symmetric 127-step range per side."""
+    xy=extra[:,:,1:]*2-1
+    peak=np.max(np.abs(xy))
+    if peak>.5:
+        return '.96875'
+    scale=4064 if peak<=1/32 else 254
+    extra[:,:,1:]=(128+xy*scale)/255
+    return '.9921875' if scale==4064 else '.984375'
+
+
+def pack_studio_tiles(scene, stratify=False, boost=False, fine_normals=False):
     """Classify generated, unshared Studio atlases before deduplication."""
     lines=scene.read_text().splitlines()
     counts={}
@@ -1168,7 +1179,7 @@ def pack_studio_tiles(scene, stratify=False, boost=False):
         if fields[3]=='0.125' and np.all(extra==np.array([1,0,.45],dtype='f')):
             # Auxiliary XY normal and tint become a single tint/XY tile.
             extra[:]=aux[:,:,[2,0,1]]
-            tag='.96875' if boost==16 else '.9375' if boost==8 else '.875' if boost else '.625' if stratify else '.375'
+            tag=pack_mix_normals(extra) if fine_normals and boost==16 else '.96875' if boost==16 else '.9375' if boost==8 else '.875' if boost else '.625' if stratify else '.375'
             rewrite=True
         elif not np.any(aux):
             if np.all(props==props[0,0]):
