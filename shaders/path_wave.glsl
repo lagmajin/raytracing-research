@@ -73,6 +73,9 @@ bool wfProxyHit(vec3 o,vec3 d,float low,float high,out vec4 h,out vec4 a,out uin
     a=vec4(rayQueryGetIntersectionBarycentricsEXT(q,true),uintBitsToFloat(mid),uintBitsToFloat(index));
     return true;
 }
+layout(constant_id=117) const uint wfFixedFlags=0xffffffffu;
+layout(constant_id=118) const float wfFixedSun=0.0;
+layout(constant_id=119) const float wfFixedPanel=0.0;
 layout(constant_id=116) const uint wfDaylightCount=0u;
 layout(constant_id=115) const bool WF_FLAT_MATERIAL=false;
 layout(constant_id=114) const bool WF_WRAP_ONCE=false;

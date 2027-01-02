@@ -56,6 +56,9 @@ def measure(scene,api,tiles=None):
             h,w=layers['Beauty'].shape[:2]
             stack=np.memmap(Path(folder)/'transport.pfm.layers',dtype='<f4',mode='r',shape=(count+3,h,w,4))
             draws,bonus,picks=stack[3:6,:,:,3].sum(axis=(1,2),dtype=np.float64)
+            if count>=10:
+                solar=stack[6:10,:,:,3].mean(axis=(1,2),dtype=np.float64)
+                print(api,'solar Y direct indirect bsdf-direct bsdf-indirect',*solar)
             del stack
             slot=float(rows[6].split()[11])
             dominant=max(1,int(slot) if slot>=0 else int(-slot)&15)
@@ -107,7 +110,7 @@ def allocation(rows,before,after,budget=4,raw=False):
 
 def proposal_profile(rows,mode):
     """Ablate discrete lamp bonuses independently of emitter sampling and clamp."""
-    if mode not in ('sun-only','indirect-sun','uniform','tempered-sun','strong-sun'):
+    if mode not in ('sun-only','indirect-sun','uniform','tempered-sun','strong-sun','sun-mis','projected-sun'):
         raise ValueError('Unknown proposal')
     count=int(rows[0].split()[0])
     if count<7 or float(rows[3].split()[7])!=-1831:
@@ -116,6 +119,17 @@ def proposal_profile(rows,mode):
     primary=rows[6].split()
     sky=rows[7].split()
     index=float(sky[7])
+    if mode in ('sun-mis','projected-sun'):
+        sid=int(index)
+        step=.125 if mode=='sun-mis' else .0625
+        if not 1<=sid<=count or index*16!=round(index*16) or int(index*16)&int(step*16) or float(primary[11])<0:
+            raise ValueError('Expected an unadapted daylight sun selection')
+        lamp=list(map(float,rows[sid].split()))
+        if lamp[3] not in (2,6) or not 1e-6<lamp[15]<=1:
+            raise ValueError('Expected a finite sun disk')
+        sky[7]=str(index+step)
+        result[7]=' '.join(sky)
+        return result
     if not index.is_integer() or not 0<=index<=count:
         raise ValueError('Expected original sun ID')
     if mode not in ('tempered-sun','strong-sun'):

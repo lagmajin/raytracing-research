@@ -66,6 +66,8 @@ def test_proposals():
     field(3,7,-1831)
     field(6,11,10+9/256)
     field(7,7,2)
+    field(2,3,2)
+    field(2,15,.015)
     for mode,expected in [('uniform',0),('sun-only',2),('indirect-sun',2.5)]:
         result=proposal_profile(rows,mode)
         assert float(result[6].split()[11])==0
@@ -76,6 +78,18 @@ def test_proposals():
         assert result[6]==rows[6]
         assert float(result[7].split()[7])==expected
     assert float(rows[6].split()[11])==10+9/256
+    tagged=proposal_profile(proposal_profile(rows,'tempered-sun'),'sun-mis')
+    assert float(tagged[7].split()[7])==2.375
+    assert tagged[2]==rows[2]
+    combined=proposal_profile(tagged,'projected-sun')
+    assert combined==proposal_profile(proposal_profile(proposal_profile(rows,'tempered-sun'),'projected-sun'),'sun-mis')
+    assert float(combined[7].split()[7])==2.4375
+    try:
+        proposal_profile(tagged,'sun-mis')
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Double tagging must fail')
 
 
 def test_sun_cone():
@@ -102,7 +116,25 @@ def test_sun_cone():
     assert 0 < 1-1/(1+ratio**2) < 2.1e-5
 
 
+def test_disk_mis():
+    # Constant Lambertian receiver normal to a normalized uniform disk.
+    # Change discrete proposal mass and angular radius independently.
+    u=(np.arange(8192)+.5)/8192
+    for sine in (.015,.5,1.):
+        t=sine**2/(1+np.sqrt(1-sine**2))
+        cosine=1-u*t
+        for p in (.05,.1,.8):
+            q=2*t*cosine
+            bsdf=q*q/(p*p+q*q)
+            nee=1/(1+(q/p)**2)
+            assert np.max(np.abs(nee+bsdf-1))<1e-14
+            # Integrate the two estimators using the same solid-angle measure.
+            result=np.mean(2*t*cosine*(nee+bsdf))/sine**2
+            assert abs(result-1)<1e-12
+
+
 if __name__=='__main__':
+    test_disk_mis()
     test_sun_cone()
     test_proposals()
     test_spatial()

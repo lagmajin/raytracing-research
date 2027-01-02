@@ -1782,3 +1782,100 @@ Keep packing optional. Material stage median 3404.40/2219.02 to
 different measurement blocks cannot establish sustained throughput.
 Sub1 63cb3cd and issue heads #52/#22 unchanged. Source sweep stopped
 at ingowald/optix7course master. No source revision advanced.
+
+## Matched distant disk MIS and daylight pipeline constants
+
+Run studio_lamp_energy.py SCENE --write-proposal sun-mis on a guided
+export, or after tempered-sun. This encodes 1/8 in the fractional sun ID.
+The independent projected-sun experiment uses 1/16 to replace sqrt(cos)
+with cos in the primary bonus. Neither changes radiant power.
+
+For a finite, designated analytic sun, test the BSDF direction against
+the forward disk with a squared cross product before a visibility query.
+Use the same shadow policy as NEE. For diffuse surfaces use the original
+cosine draw before portal guiding. For GGX and Beckmann reuse the sampled
+reflection. The light PDF is the full discrete probability divided by
+the cone solid angle; compare it with the conditional BSDF PDF using
+complementary power weights. No second contribution for delta sources,
+other suns, fibers, transmission, interface blends, loss allocation plans
+or temporal mixtures. This connects individual surface vertices to the
+sun, not a bidirectional path tracer. Clamps remain biased: Studio limits
+explicit and BSDF arrivals separately, and never treats the conditional
+lamp class cap as a sampling PDF. The analytic CPU check covers unoccluded
+Lambertian disks without clamping. See [Veach and Guibas](https://graphics.stanford.edu/papers/combine/)
+and [Cycles forward distant MIS](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/integrator/shade_background.h#L108-L158).
+Independent implementation, no external code imported.
+
+Enable --daylight-pso in studio_visibility.py to specialize Vulkan
+flags, sun and panel metadata at pipeline creation. RGB remains editable.
+Rebuild the pipeline for other metadata changes. Use --executable-stats
+in a separate uncached probe (not in timed draws). NVIDIA driver-reported
+register counts for intersection/material/shadow: previous 96/128/78,
+MIS dynamic 96/128/78, MIS specialized 96/123/70. Material binary
+220672 -> 170880 bytes, shadow 62592 -> 36608. No inference of actual
+warp occupancy or spill traffic from these counters.
+
+Classroom, RTX 4070 Ti, Release, 1920x1080, depth 5, 512 spp,
+32 x 16, median of three resident renders (ms); excludes shader creation,
+loading, readback, OIDN and writing. DXR / Vulkan:
+
+|configuration|total|Vulkan material|
+|---|---|---|
+|prior archived tempered|5287.39 / 4254.31|2226.83|
+|tempered MIS before extra specialization|5414.69 / 4352.63|2322.23|
+|final build tempered, MIS disabled|5401.79 / 4186.07|2161.40|
+|final build tempered MIS|5433.56 / 4161.96|2142.03|
+|projected primary plus tempered MIS|5395.54 / 4145.43|not selected|
+|standard sun bonus and MIS|5420.95 / 4153.31|2135.07|
+
+Projected primary reduced window Y .52818 -> .52748, so reject for
+this objective. The MIS change alone barely moved mean Y. Draw blocks
+were not interleaved, and the binary change is distinct from MIS cost.
+
+At fixed tempered proposal Vulkan MIS went from 4352.63 to 4161.96 ms
+with specialization. Vulkan and DXR differ by small finite precision
+amounts. DXR saw no speedup. The standalone statistics probe used
+--executable-stats separately from --stages.
+
+Full HD Cycles 4.3 OptiX, tree off, no adaptive sampling, 512 spp
+multilayer EXR (19.23 s render and write, not a resident comparison).
+Window (1440,0,480,270) Y .542127. Standard view after common HDR color
+OIDN for display MAE; RMSE measured on raw linear RGB against this EXR.
+
+|proposal|window Y|window RMSE|window MAE|full RMSE|
+|---|---|---|---|---|
+|tempered no MIS|.528178/.528173|.217437/.217430|12.461/12.460|.109892/.109883|
+|tempered MIS|.528179/.528173|.217437/.217430|12.461/12.459|.109893/.109883|
+|standard MIS|.533839/.533833|.220924/.220914|12.569/12.567|.110816/.110806|
+
+The improvement in mean comes from the proposal, not the additional
+connection. It costs pixel accuracy. Keep both new proposal controls
+opt-in. No scene-specific intensity, exposure or material adjustment.
+
+### Path budget
+
+The standalone Studio AOV pass rejects >64 spp. Used matching **48 spp**
+depth 5 for the following diagnostic, not the 512 spp beauty render.
+Cycles sums Diff/Gloss/Trans color times their direct or indirect passes.
+Studio attributes secondary explicit lighting plus emission after two
+or more scatters to indirect. Classification across glass can differ.
+Mean Y over window / whole frame:
+
+|mode|direct|indirect|camera emission|
+|---|---|---|---|
+|Cycles|.334430/.148858|.208198/.053202|0/.023665|
+|DXR tempered MIS|.301396/.139066|.235450/.059217|0/.023626|
+|Vulkan tempered MIS|.301414/.139054|.235446/.059207|0/.023626|
+|DXR standard MIS|.301538/.139080|.240923/.059927|0/.023626|
+|Vulkan standard MIS|.301547/.139067|.240936/.059917|0/.023626|
+
+Cycles window indirect by first closure: .207899 diffuse, .000299
+glossy, zero transmission. Standard MIS Studio indirect by terminal
+emitter: .120171/.120163 analytic and .120753/.120774 emissive geometry.
+These are different partitions. The aggregate mean hides cancellation.
+For >=10 daylight lamps alpha slots 6..9 (zero-based) hold selected
+sun direct/indirect Y and BSDF subsets. Whole image direct+indirect
+BSDF subset .00000285/.00000280 vs .038732/.038728 total sun.
+This cannot explain a percent-scale deficit on its own. One seed, no
+claim of equal-time convergence. Issue heads #52 and sub1 #22 unchanged
+at sub1 63cb3cd, source sweep blocked at ingowald/optix7course master.

@@ -82,7 +82,7 @@ uint wfPack(float a,float b){return f32tof16(a)|(f32tof16(b)<<16u);}
 float2 wfUnpack(uint x){return float2(f16tof32(x),f16tof32(x>>16u));}
 #define W2 float2
 #else
-uint wfFlags(){return uint(params.up.w);}
+uint wfFlags(){return wfFixedFlags==0xffffffffu ? uint(params.up.w) : wfFixedFlags;}
 uint wfIndex(uint addr,uint k){return state[addr][k];}
 uint wfDepth(){return (scenePaths()&0x7ffffu)+1u;}
 uint wfHeader(uint size,uint j){return size*(((wfFlags()&32u)!=0u ? 2u : 0u)+((wfFlags()&16u)!=0u ? 3u : 0u)+((wfFlags()&4u)!=0u ? 7u : 8u))+((wfFlags()&512u)!=0u ? 1024u : 0u)+j;}
@@ -505,7 +505,19 @@ void wfRecordEmission(uint size,uint i,uint bounce,V emitted) {
         }
     }
 }
+// Extra light-layer alpha channels 6..9 store linear solar energy.
+void wfSolarEnergy(uint size,uint i,uint bounce,uint pair,V value) {
+    uint addr=wfHistory(size,i)+(7u+pair+(bounce==0u ? 0u : 1u))*size;
+    F data=wfLoad(addr);
+    data.w+=dot(value,V(.2126,.7152,.0722));
+    wfStore(addr,data);
+}
 void wfLayerAdd(uint size,uint i,uint light,uint bounce,V value) {
+    if(wfLayerCount(size)>=10u) {
+        uint address=(wfBasePlanes()+3u)*size;
+        if(wfLoad(address+10u).w==-1831.0 && float(light+1u)==floor(wfLoad(address+26u).w))
+            wfSolarEnergy(size,i,bounce,0u,value);
+    }
     uint base=wfHistory(size,i)+size;
     wfAcc(base+light*size,value);
     if(bounce==0u) wfAcc(base+wfLayerCount(size)*size,value);
@@ -3909,6 +3921,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                             bool tree=treeMode>0.0 && !daylight;
                             uint trials=!daylight && treeMode==1.0 && samples<=8u ? 2u : 1u;
+                            uint misLamp=0xffffffffu;
                             uint selectedLight=0u;
                             V selectedW=V(0,0,0), selectedDir=V(0,0,0);
                             float selectedDist=0.0, selectedScore=0.0, sumScore=0.0;
@@ -3997,8 +4010,19 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     float nearWindow=r2/max(1e-8,r2+dot(delta,delta));
                                     // Half ID reserves the bonus for indirect draws, quarter ID tempers it.
                                     float sun=lightCount>=7u ? wfLoad(studioBase+26u).w : 0.0;
+#ifndef WF_DX
+                                    if(wfFixedFlags!=0xffffffffu) sun=lightCount>=7u ? wfFixedSun : 0.0;
+#endif
+                                    // Optional projected-area proposal on primary receivers.
+                                    bool projectedSun=sun*8.0-floor(sun*8.0)==.5;
+                                    if(projectedSun) sun-=.0625;
+                                    bool matchSun=sun*4.0-floor(sun*4.0)==.5;
+                                    if(matchSun) sun-=.125;
                                     bool preferSun=lightCount>=7u && (bounce>0u || (nearWindow>.96 && sun>0.0 && sun-floor(sun)!=.5));
                                     float slot=bounce==0u ? wfLoad(studioBase+23u).w : 0.0;
+#ifndef WF_DX
+                                    if(wfFixedFlags!=0xffffffffu) slot=bounce==0u ? wfFixedPanel : 0.0;
+#endif
                                     // Negative exact 24-bit payload: dominant, local,
                                     // two loss leaders, two 1/64 probability budgets.
                                     uint plan=uint(clamp(-slot,0.0,16777215.0));
@@ -4026,7 +4050,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                             mass=finish==0u ? (.0625+.875*nearWindow*nearWindow)*sqrt(cosine) : .125;
                                             if(bounce>0u && finish==0u && wfLoad(studioBase+27u).w<=-1048576.0)
                                                 mass*=nearWindow;
-                                            if(bounce==0u) mass=.6875*sqrt(cosine);
+                                            if(bounce==0u) mass=.6875*(projectedSun ? cosine : sqrt(cosine));
                                             else if(sun-floor(sun)==.25) mass*=.875;
                                             else if(sun-floor(sun)==.75) mass=min(.9375,mass*1.125);
                                         }
@@ -4091,6 +4115,39 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         k=pick<adapt ? learned : basePick<mass ? dominant : min(lightCount-1u,uint(max(0.0,basePick-mass)*float(lightCount)/(1.0-mass)));
                                         total=float(lightCount);
                                         chosen=1.0-mass+(k==dominant ? mass*total : 0.0);
+                                    }
+                                    // One light draw and one BSDF draw per eligible vertex.
+                                    // The class clamp is not a sampling probability.
+                                    if(matchSun && sun>=1.0 && floor(sun)<=float(lightCount) &&
+                                       plan==0u && adapt==0.0 && interfaceF==0.0 &&
+                                       (finish==0u || finish==3u || finish==6u)) {
+                                        uint sid=uint(sun)-1u;
+                                        uint rec=studioBase+1u+4u*sid;
+                                        F solar=wfLoad(rec);
+                                        F power=wfLoad(rec+3u);
+                                        float s2=power.w*power.w;
+                                        if((solar.w==2.0 || solar.w==6.0) && s2>1e-12 && s2<=1.0) {
+                                            misLamp=sid;
+                                            // Diffuse continuation may be portal guided. Reconstruct
+                                            // the original cosine draw with its own matching PDF.
+                                            V bs=finish==0u ? wfCosine(n,a,b) : nextDir;
+                                            float nl=dot(n,bs);
+                                            float cosine=dot(bs,solar.xyz);
+                                            if(nl>0.0 && cosine>0.0 && dot(cross(bs,solar.xyz),cross(bs,solar.xyz))<=s2) {
+                                                float prob=(1.0-mass)/float(lightCount)+(sid==dominant ? mass : 0.0);
+                                                float omegaSun=6.28318530718*s2/(1.0+sqrt(1.0-s2));
+                                                float scaled=(finish==0u ? nl*.31830988618 : pdf)*omegaSun;
+                                                float wb=scaled*scaled/(scaled*scaled+prob*prob);
+                                                V tr=solar.w==6.0 ? V(1,1,1) : wfNativeShadow(org,bs,1e30,studioBase,wfFiberThreshold(i,sampleNo,bounce));
+                                                V value=(finish==0u ? incoming*tint : beta)*tr*power.xyz*(wb/(3.14159265359*s2));
+                                                V lit=wfLimitStudio(value,studioBase,studio,bounce,1.0,false)/wfNorm;
+                                                wfAdd(size,i,lit,bounce,primarySplit && finish!=0u ? 16777215.0 : 0.0);
+#ifdef WF_LIGHT_LAYERS
+                                                wfLayerAdd(size,i,sid,bounce,lit);
+                                                if(lightCount>=10u) wfSolarEnergy(size,i,bounce,2u,lit);
+#endif
+                                            }
+                                        }
                                     }
                                     // Evaluate the original estimator through its
                                     // nonlinear limiter before applying p_base / p_mix.
@@ -4190,6 +4247,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     float t=u*s2*inv;
                                     dir=wfCosine(center.xyz,t*(2.0-t),v);
                                     attenuation=2.0*inv;
+                                    if(k==misLamp) {
+                                        float q=wfMixturePdf(n,axis,-d.xyz,dir,tint,finish,rough,guide);
+                                        float ratio=q*(6.28318530718*s2*inv)*(total/chosen);
+                                        attenuation/=1.0+ratio*ratio;
+                                    }
                                     dist=1e30;
                                 } else {
                                     dir=center.xyz+(u-.5)*Uaxis+(v-.5)*Vaxis-org;

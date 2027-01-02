@@ -3111,13 +3111,21 @@ private:
             vkCheck(result,"timing reference pipeline");
         }
         if(sampling_.pathWave) {
-            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4},{85,20,4},{86,24,4},{87,28,4},{88,32,4},{113,36,4},{114,40,4},{115,44,4},{116,48,4}};
+            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4},{85,20,4},{86,24,4},{87,28,4},{88,32,4},{113,36,4},{114,40,4},{115,44,4},{116,48,4},{117,52,4},{118,56,4},{119,60,4}};
             // StudioDelta only changes RGB. The count and daylight metadata
             // remain invariant over this pipeline's lifetime.
             const bool fixedDaylight=std::getenv("RT_STUDIO_DAYLIGHT_PSO") && sampling_.studio.size()>43 &&
                 sampling_.studio[0]>=6.f && sampling_.studio[43]==-1831.f;
-            uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0,primaryOnly?0u:sampling_.localStudy.route,8,std::getenv("RT_STUDIO_WRAP_ONCE")?1u:0u,std::getenv("RT_STUDIO_FLAT_MATERIAL")?1u:0u,fixedDaylight ? unsigned(sampling_.studio[0]) : 0u};
-            VkSpecializationInfo waveInfo{13,waveEntries,sizeof(values),values};
+            auto floatWord=[](float x) {
+                uint32_t word;
+                std::memcpy(&word,&x,sizeof(word));
+                return word;
+            };
+            uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0,primaryOnly?0u:sampling_.localStudy.route,8,std::getenv("RT_STUDIO_WRAP_ONCE")?1u:0u,std::getenv("RT_STUDIO_FLAT_MATERIAL")?1u:0u,fixedDaylight ? unsigned(sampling_.studio[0]) : 0u,
+                fixedDaylight ? (sampling_.pathOptions|uint32_t(sampling_.forceBins)) : ~0u,
+                fixedDaylight && sampling_.studio.size()>107 ? floatWord(sampling_.studio[107]) : 0u,
+                fixedDaylight && sampling_.studio.size()>95 ? floatWord(sampling_.studio[95]) : 0u};
+            VkSpecializationInfo waveInfo{16,waveEntries,sizeof(values),values};
             pipelineInfo.stage.pSpecializationInfo=&waveInfo;
             for(unsigned i=0;i<(sampling_.byDepth?4u:(splitMaterial_ || sampling_.localStudy.mask)?3u:2u);++i) {
                 if(i==2 && sampling_.localStudy.mask) values[8]=7;
@@ -3126,6 +3134,10 @@ private:
                 values[7]=sampling_.byDepth && i!=1 ? (i==0?1:i) : 0;
                 const auto stageStart=pso::Clock::now();
                 vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&pathStages_[i]),"Wavefront stage");
+                if(sampling_.executableStats) {
+                    std::cout<<"wavefront_stage="<<i<<"\n";
+                    reportExecutable(device_,pathStages_[i]);
+                }
                 const double stageMs=pso::elapsed(stageStart);
                 if(std::getenv("RT_STUDIO_STAGES")) std::cerr<<"studio_pso_ms="<<i<<","<<stageMs<<"\n";
             }
@@ -5157,8 +5169,8 @@ int main(int argc, char** argv) {
         }
         VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR inspect{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR};
         if(sampling.executableStats) {
-            if(!directShaderPath || sampling.pipelineStore.active() || sampling.timingReference || sampling.pathWave || sampling.materialSer)
-                throw std::runtime_error("--executable-stats needs a standalone uncached compute pass");
+            if(!directShaderPath || sampling.pipelineStore.active() || sampling.timingReference || sampling.materialSer)
+                throw std::runtime_error("--executable-stats needs an uncached compute pass");
             rayQueryExtensions.push_back(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
             VkPhysicalDeviceFeatures2 available{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
             available.pNext=&inspect;
