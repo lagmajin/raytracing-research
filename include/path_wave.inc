@@ -494,7 +494,17 @@ float studioHidden(V d,F frame) {
 // unused split-share slot until its shadow test has returned.
 uint wfLayerCount(uint size){return uint(wfLoad((wfBasePlanes()+3u)*size).x);}
 // Include directional unlit emitters in the same transport partition as glow.
-void wfRecordEmission(uint size,uint i,uint bounce,V emitted) {
+void wfRecordEmission(uint size,uint i,uint bounce,V emitted,float tag) {
+#ifdef WF_EMISSION_AUDIT
+    // Last event only. Camera emission remains in its own RGB planes.
+    if(bounce>0u && wfLayerCount(size)>=10u) {
+        uint bin=(bounce>1u ? 2u : 0u)+(tag==1.0 ? 1u : 0u);
+        uint addr=wfHistory(size,i)+(7u+bin)*size;
+        F e=wfLoad(addr);
+        e.w+=dot(emitted,V(.2126,.7152,.0722));
+        wfStore(addr,e);
+    }
+#endif
     uint count=wfLayerCount(size);
     if(bounce>=2u || (bounce==0u && count>=3u)) {
         uint slot=wfHistory(size,i)+(bounce==0u ? 1u : count+1u)*size;
@@ -513,11 +523,13 @@ void wfSolarEnergy(uint size,uint i,uint bounce,uint pair,V value) {
     wfStore(addr,data);
 }
 void wfLayerAdd(uint size,uint i,uint light,uint bounce,V value) {
+#ifndef WF_EMISSION_AUDIT
     if(wfLayerCount(size)>=10u) {
         uint address=(wfBasePlanes()+3u)*size;
         if(wfLoad(address+10u).w==-1831.0 && float(light+1u)==floor(wfLoad(address+26u).w))
             wfSolarEnergy(size,i,bounce,0u,value);
     }
+#endif
     uint base=wfHistory(size,i)+size;
     wfAcc(base+light*size,value);
     if(bounce==0u) wfAcc(base+wfLayerCount(size)*size,value);
@@ -1040,7 +1052,13 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
     if(count>=6u && wfLoad(base+10u).w==-1831.0) {
         float sky=count>=7u ? wfLoad(base+27u).w : 0.0;
         bool maskedPortal=sky<=-1048576.0 && sky>-2097152.0;
+#ifdef WF_PRIMARY_PORTAL
+        // Spend the portal proposal only at the first diffuse camera hit.
+        // Later segments retain full hemisphere support via cosine sampling.
+        if(!primary) return;
+#else
         if(!primary && !maskedPortal) return;
+#endif
         V center=V(wfLoad(base+11u).w,wfLoad(base+14u).w,wfLoad(base+15u).w)-p;
         V halfSize=V(wfLoad(base+18u).w,wfLoad(base+19u).w,wfLoad(base+22u).w);
         V mask=V(halfSize.x==0.0 ? 1.0 : 0.0,halfSize.y==0.0 ? 1.0 : 0.0,halfSize.z==0.0 ? 1.0 : 0.0);
@@ -1069,6 +1087,9 @@ void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,uint 
         // Rectified portal: condition a piecewise constant angular map
         // on the visible rectangle, then sample its marginal and conditional.
         if(maskedPortal) {
+#ifdef WF_PRIMARY_PORTAL
+            q*=2.0; // at least half the probability remains on cosine
+#endif
             // Spend secondary guide work only on large projected openings.
             if(!primary && q<.125) return;
             if(!primary) q=.125;
@@ -3507,7 +3528,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 V emitted=wfLimitStudio(beta*glow,studioBase,studio,max(1u,bounce)-1u,1.0,false)/wfNorm;
                 wfAdd(size,i,emitted,bounce,0.0);
 #ifdef WF_LIGHT_LAYERS
-                wfRecordEmission(size,i,bounce,emitted);
+                wfRecordEmission(size,i,bounce,emitted,d.w);
 #endif
             }
             beta*=dielectricWeight;
@@ -3574,7 +3595,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     V emitted=wfLimitStudio(beta*tint,studioBase,studio,max(1u,bounce)-1u,1.0,false);
                     wfAdd(size,i,emitted/wfNorm,bounce,0.0);
 #ifdef WF_LIGHT_LAYERS
-                    wfRecordEmission(size,i,bounce,emitted/wfNorm);
+                    wfRecordEmission(size,i,bounce,emitted/wfNorm,d.w);
 #endif
                 }
                 else if(dot(hit.xyz,d.xyz)<0.0) {
@@ -4116,6 +4137,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         total=float(lightCount);
                                         chosen=1.0-mass+(k==dominant ? mass*total : 0.0);
                                     }
+#ifndef WF_SUN_NEE_ONLY
                                     // One light draw and one BSDF draw per eligible vertex.
                                     // The class clamp is not a sampling probability.
                                     if(matchSun && sun>=1.0 && floor(sun)<=float(lightCount) &&
@@ -4144,11 +4166,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                                 wfAdd(size,i,lit,bounce,primarySplit && finish!=0u ? 16777215.0 : 0.0);
 #ifdef WF_LIGHT_LAYERS
                                                 wfLayerAdd(size,i,sid,bounce,lit);
+#ifndef WF_EMISSION_AUDIT
                                                 if(lightCount>=10u) wfSolarEnergy(size,i,bounce,2u,lit);
+#endif
 #endif
                                             }
                                         }
                                     }
+#endif
                                     // Evaluate the original estimator through its
                                     // nonlinear limiter before applying p_base / p_mix.
                                     if(adapt>0.0)
@@ -4870,7 +4895,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         wfStore(addr,F(wfLoad(addr).xyz,share));
                     }
                     float rayTag=kind!=0u ? 1.0 : 0.0;
-#ifdef WF_GLASS_PATH_TYPE
+#if defined(WF_GLASS_PATH_TYPE) || (defined(WF_EMISSION_AUDIT) && !defined(WF_REFLECT_CLEAR))
                     // Both delta tags retain the emitter MIS bypass. A glass
                     // reflection, including TIR, is still a Blender reflection.
                     if(studio && kind!=0u && dot(offsetNormal,nextDir)>0.0) rayTag=2.0;

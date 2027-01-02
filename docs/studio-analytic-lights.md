@@ -1879,3 +1879,70 @@ BSDF subset .00000285/.00000280 vs .038732/.038728 total sun.
 This cannot explain a percent-scale deficit on its own. One seed, no
 claim of equal-time convergence. Issue heads #52 and sub1 #22 unchanged
 at sub1 63cb3cd, source sweep blocked at ingowald/optix7course master.
+
+## Partitioning emissive hits and restricting the portal proposal
+
+Classroom, same export and camera as above, 1920 x 1080, depth 5,
+RTX 4070 Ti. Independent implementation. Compared [Cycles path state](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/kernel/integrator/path_state.h#L96-L125)
+and [Veach and Guibas](https://graphics.stanford.edu/papers/combine/).
+Transparent traversal consumes no ordinary bounce. Real refraction does.
+Studio samples an explicit lamp and separately continues a BSDF path.
+Its portal is a direction proposal for that continuation, not a second
+additive light. The ten lamp records do not sample the sky mesh as a
+triangle light. No new general triangle-light NEE was added.
+
+Three independent CMake switches, off by default. Rebuild the Studio
+qualityglass and lightlayers variants for each backend.
+
+* RT_STUDIO_EMISSION_AUDIT replaces solar alpha slots 6–9 with Y at mesh
+  hits after one scatter (other, transmission), then two or more (same
+  order). Only the last event is classified. Includes mapped glow.
+  Requires at least ten lamps. Do not interpret as solar telemetry.
+  Run python tools/studio_emission_audit.py scene.rt dxr --roi 1440 0 480 270
+  and repeat with vulkan. Standalone layers here use 48 spp.
+* RT_STUDIO_PRIMARY_PORTAL doubles the existing masked proposal probability
+  up to 0.5 at the first vertex only, with the same mixture PDF for both
+  draws. Subsequent diffuse directions use cosine. Full support does not
+  make the clamped estimator invariant to the sampling distribution.
+* RT_STUDIO_SUN_NEE_ONLY removes both the optional solar BSDF connection
+  and the corresponding downweighting of the light draw. Used the standard
+  sun ID without the MIS flag (1 instead of 1.125). No intensity changes.
+
+Window Y, 48 spp, direct / indirect. Cycles .334430 / .208198.
+Baseline DXR .301538 / .240923, Vulkan .301547 / .240936.
+The subset ending immediately after transmission was zero direct and
+.00003859 / .00003837 indirect (DXR / Vulkan). Even reassigning it all
+would recover only 0.12% of the direct gap. Both switches together gave
+.301290 / .207892 DXR and .301300 / .207876 Vulkan. Maximum full-frame
+absolute Y residual against independent hit bins was below 7e-7 for
+direct and 2.1e-7 for indirect. This checks accounting, not possible
+duplicate physical emitters or paths common to both estimators.
+
+512 spp (32 x 16), three resident draws per mode, same guided DXR and
+oriented64 Vulkan layouts, Vulkan daylight PSO. Compare raw linear RGB
+RMSE against the previous Cycles 512 EXR. MAE is after color-only HDR
+OIDN and Blender Standard, 8-bit units. Each pair DXR / Vulkan.
+
+|proposal|median GPU ms|full RMSE|window Y|full MAE|
+|---|---|---|---|---|
+|previous MIS|5420.95 / 4153.31|.110816 / .110806|.533839 / .533833|7.034 / 7.036|
+|primary only|5408.16 / 4158.68|.108774 / .108766|.501574 / .501572|6.965 / 6.968|
+|primary + sun NEE only|5273.10 / 4189.27|.108773 / .108765|.501573 / .501572|6.965 / 6.968|
+|uniform proxy area, primary q x 1.5|5446.24 / 4147.67|.109464 / .109455|.508554 / .508555|7.013 / 7.016|
+
+Rejected the uniform area test (48 spp direct .28923). A DXR early
+cosine-band test returned identical images but took 5585 ms, also
+discarded. The primary change reduces indirect excess and pixel error,
+but worsens mean window Y against .542127. The direct deficit remains.
+Keep opt-in, especially since Vulkan did not speed up reliably. Single
+scene and seed, no equal-quality speed claim. No full test suite.
+Issue heads #52 / sub1 #22 unchanged at 63cb3cd. Source sweep failed
+on ingowald/optix7course master (422), no pointer advanced.
+
+Restored the default shader binaries and repeated the baseline last.
+Both PFMs matched their previous SHA256 hashes. Medians were 5542.16 /
+4217.16 ms, showing drift larger than the Vulkan differences. The DXR
+combination took 2.7% less time than the earlier baseline and 4.9% less
+than the closing one. Shader variants compiled with the generated project
+commands plus the listed defines. No new CMake configure was required
+for those direct compiler invocations.
