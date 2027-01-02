@@ -2534,7 +2534,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             float b=wfRand(seed);
             // Blender Gaussian reconstruction has sigma = width/4.
             // Box-Muller uses the existing two independent camera dimensions.
-            if(studio && wfLoad(studioBase).x>=10.0 && wfLoad(studioBase+38u).w==-1834.0) {
+            float filmTag=studio && wfLoad(studioBase).x>=10.0 ? wfLoad(studioBase+38u).w : 0.0;
+            if(filmTag==-1834.0 || (filmTag>=4194304.0 && filmTag<8388608.0)) {
                 float sigma=.25*wfLoad(studioBase+39u).w;
                 float radius=sigma*sqrt(-2.0*log(max(1e-8,1.0-a)));
                 float phase=6.28318530718*b;
@@ -3412,8 +3413,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     // Keep the original mixture probability and throughput.
                     float glossyProbability=metal;
                     if(transmission.z>=1.0 && transmission.x<=-5.0 && metal<.125) {
-                        if(transmission.z==2.0 && metal>0.0)
-                            glossyProbability=min(.25,4.0*metal);
+                        if(transmission.z>=2.0 && metal>0.0)
+                            glossyProbability=min(.25,(transmission.z==3.0 ? 8.0 : 4.0)*metal);
                         uint scramble=wfSeed(i)^bounce*0xb5297a4du^(sampleNo>>8u)*0x68e31da4u^0x9216d5d9u;
                         draw=wfRand(scramble)+float((sampleNo*159u)&255u)*(1.0/256.0);
                         draw-=floor(draw);
@@ -4325,7 +4326,19 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             } else if(ignoreShadow) {
                                 if(!fusedShadow) wfStore(4u*size+i,F(0,0,0,0));
                                 if(live) {
+                                    V rawDirect=energy;
                                     energy=wfLimitStudio(energy,studioBase,studio,bounce,wfNorm,true);
+                                    // Restore only part of a clipped, unoccluded sample.
+                                    // Never exceed twice its limited value.
+                                    if(bounce==0u && lightCount>=10u) {
+                                        uint tag=uint(clamp(wfLoad(studioBase+38u).w,0.0,8388608.0));
+                                        if((tag>>16u)==64u+k) {
+                                            WF_DIM extent=wfDimensions();
+                                            uint cell=4u*(i%extent.x)/extent.x+4u*(4u*(i/extent.x)/extent.y);
+                                            if((tag&(1u<<cell))!=0u)
+                                                energy+=min(max(rawDirect-energy,V(0,0,0))*.015625,energy);
+                                        }
+                                    }
                                     if(visMode>=6u) energy*=temporalWeight;
                                     wfAdd(size,i,energy,bounce,share);
 #ifdef WF_LIGHT_LAYERS

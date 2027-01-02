@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/renderer-performance'))
-from studio_lamp_energy import allocation
+from studio_lamp_energy import allocation, tile_means, spatial_profile
 
 
 def test_allocation():
@@ -40,12 +40,25 @@ def test_allocation():
 
 def test_lobe_weights():
     for p in (1/255,3/255,.08,.12):
-        q=min(.25,4*p)
+      for factor in (4,8):
+        q=min(.25,factor*p)
         assert np.isclose(q*(p/q),p)
         assert np.isclose((1-q)*((1-p)/(1-q)),1-p)
 
 
+def test_spatial():
+    assert np.allclose(tile_means(np.ones((35,33,3))),np.ones((2,2)))
+    rows=['10']+['0 0 0 0 0 0 0 0']*9+['0 0 0 4 0 0 0 -1834']
+    loss=np.zeros((3,4,4))
+    assert spatial_profile(rows,{'light10':loss},128,128)==rows
+    loss[2,1,3]=1
+    result=spatial_profile(rows,{'light10':loss},128,128)
+    assert int(result[10].split()[7])==(73<<16)+(1<<7)
+    assert rows[10].endswith('-1834')
+
+
 if __name__=='__main__':
+    test_spatial()
     test_allocation()
     test_lobe_weights()
     print('Loss allocation and lobe weights passed')

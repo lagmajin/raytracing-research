@@ -1563,3 +1563,49 @@ Related [adaptive direct illumination](https://cgg.mff.cuni.cz/~jaroslav/papers/
 and [Cycles light tree](https://github.com/blender/blender/blob/main/intern/cycles/kernel/light/tree.h).
 Independent two-leader heuristic, no external code port. Issue heads #52,
 sub1 #22 and sub1 63cb3cd unchanged.
+
+## Spatial clamp pilot and rare glossy draws
+
+Run studio_lamp_energy.py SCENE --spatial NEW_DIRECTORY --correct-spatial
+on a Studio Gaussian export. Matched 48 spp light layers are reduced on CPU
+to 32 px tiles. Edge tiles count by area. The largest positive shadowless
+panel loss selects a 4x4 mask (tile centers, at least 1/16 of that loss
+per selected cell). The Gaussian tag carries the lamp index and mask for
+up to 64 lamps, requiring the existing ten-lamp metadata layout. Regenerate
+after camera or scene edits. Only primary unshadowed draws return 1/64
+of excess, capped at the limited contribution. This is biased and experimental.
+The pilot includes indirect paths, so it cannot isolate the primary deficit.
+
+The shared material decoder reads packed tint and slopes directly. For
+packed stratified Diffuse/Glossy mixes use --studio-boost-gloss-8x instead
+of --studio-boost-gloss to increase rare Beckmann draws with inverse
+probability compensation (25% cap). Clamping after weighting can still
+change the mean. No material names or image coordinates enter selection.
+
+Classroom 1920x1080 RTX 4070 Ti, depth 5, 32 x 16 spp, studio_visibility.py
+base --stages (Vulkan --daylight-pso). Median of three resident draws in ms,
+excluding pilot, setup, OIDN and output. Saved Cycles 1024 spp linear RGB
+RMSE reference and 512 spp Standard OIDN RGB MAE reference (0-255).
+A/B used exported scene copies with only the tested metadata changed.
+
+| mode | DXR ms | Vulkan ms | RMSE DXR / Vulkan | MAE DXR / Vulkan |
+|---|---:|---:|---|---|
+| previous 4x, archived |5399.36|4278.57|.110237 / .110226|7.0355 / 7.0398|
+| direct decode 4x |5338.10|4241.12|.110237 / .110226|7.0351 / 7.0390|
+| 4x + spatial |5325.48|4244.28|.110822 / .110811|7.0704 / 7.0735|
+| 8x + spatial |5321.29|4227.40|.110822 / .110811|7.0690 / 7.0717|
+| 8x alone |5318.10|4229.61|.110237 / .110226|7.0349 / 7.0379|
+
+Lamp 10 mean Y fell from .061555 to .000390 on DXR and .061562 to
+.000390 on Vulkan. Cycles also clamps this lamp heavily. Spatial recovery
+raised upper-right (1440,0,480,270) linear RMSE from .21973 to .22439
+on DXR and .21972 to .22438 on Vulkan. Reject for parity. Bag region
+(680,420,120,220) MAE dropped from 4.8524/4.8528 to 4.6784/4.6766
+with 8x alone. Keep optional: one scene and seed, timing ranges overlap,
+archived timings are not interleaved controls. No change to BSDF colors.
+
+Related reading: [Zirr et al.](https://cg.ivd.kit.edu/publications/2018/rwmc/reweighting-fireflies-preprint.pdf)
+and [Cycles film](https://github.com/blender/blender/blob/main/intern/cycles/kernel/film/accumulate.h).
+Independent bounded experiment, no external code imported. Issue heads #52
+and sub1 #22 unchanged (63cb3cd). Source sweep incomplete because
+ingowald/optix7course master returned HTTP 422.

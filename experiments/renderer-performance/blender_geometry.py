@@ -40,6 +40,7 @@ parser.add_argument('--studio-glossy-bump',action='store_true',help='bake mesh-s
 parser.add_argument('--studio-ggx-mix-bump',action='store_true',help='Bake shared Bump on GGX mixes and retain float mix weights')
 parser.add_argument('--studio-local-panel',action='store_true',help='Guide direct samples toward nearby rectangular lights')
 parser.add_argument('--studio-pack-attributes',action='store_true',help='Pack Studio material attributes before atlas deduplication')
+parser.add_argument('--studio-boost-gloss-8x',action='store_true',help='Use 8x rare glossy proposals capped at 25%%')
 parser.add_argument('--studio-boost-gloss',action='store_true',help='Use a higher sampling probability for rare Beckmann lobes, reweight both branches')
 parser.add_argument('--studio-stratify-gloss',action='store_true',help='Stratify low probability packed Beckmann mixes')
 parser.add_argument('--studio-constant-tiles',action='store_true',help='Store uniform layered material parameters in the Studio descriptor')
@@ -744,7 +745,7 @@ if args.studio and args.studio_film_filter and args.studio_analytic_lights and s
 
 if args.studio and args.studio_pack_attributes:
     from blender_studio import pack_studio_tiles
-    print('Packed attributes',pack_studio_tiles(args.output,args.studio_stratify_gloss,args.studio_boost_gloss))
+    print('Packed attributes',pack_studio_tiles(args.output,args.studio_stratify_gloss,8 if args.studio_boost_gloss_8x else args.studio_boost_gloss))
 
 if args.studio and args.studio_share_maps:
     from blender_studio import share_identical_maps

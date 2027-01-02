@@ -1168,7 +1168,7 @@ def pack_studio_tiles(scene, stratify=False, boost=False):
         if fields[3]=='0.125' and np.all(extra==np.array([1,0,.45],dtype='f')):
             # Auxiliary XY normal and tint become a single tint/XY tile.
             extra[:]=aux[:,:,[2,0,1]]
-            tag='.875' if boost else '.625' if stratify else '.375'
+            tag='.9375' if boost==8 else '.875' if boost else '.625' if stratify else '.375'
             rewrite=True
         elif not np.any(aux):
             if np.all(props==props[0,0]):

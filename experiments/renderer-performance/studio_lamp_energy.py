@@ -11,7 +11,43 @@ sys.path[:0]=[str(root/'apps/ray_studio'),str(root/'tools')]
 import resident
 
 
-def measure(scene,api):
+def tile_means(rgb,edge=32):
+    """Linear luminance per tile, including partial edge tiles."""
+    h,w=rgb.shape[:2]
+    y=np.arange(0,h,edge)
+    x=np.arange(0,w,edge)
+    lum=rgb@np.array([.2126,.7152,.0722],dtype='f')
+    sums=np.add.reduceat(np.add.reduceat(lum,y,axis=0,dtype=np.float64),x,axis=1)
+    return sums/np.outer(np.minimum(h-y,edge),np.minimum(w-x,edge))
+
+
+def spatial_profile(rows,tiles,width,height):
+    """Encode a 4x4 pilot mask for the largest shadowless panel deficit."""
+    count=int(rows[0].split()[0])
+    if count<10 or float(rows[10].split()[7])!=-1834:
+        raise ValueError('Spatial profile requires the Studio Gaussian metadata lane')
+    best=0.
+    result=list(rows)
+    for i in range(1,min(count,64)+1):
+        if float(rows[i].split()[3])!=4:
+            continue
+        loss=np.maximum(tiles[f'light{i}'][2],0)
+        if loss.shape!=((height+31)//32,(width+31)//32) or not np.isfinite(loss).all():
+            raise ValueError('Invalid spatial pilot')
+        y,x=np.indices(loss.shape)
+        area=np.minimum(32,height-32*y)*np.minimum(32,width-32*x)
+        cell=np.minimum(3,(32*y+16)*4//height)*4+np.minimum(3,(32*x+16)*4//width)
+        bins=np.bincount(cell.ravel(),weights=(loss*area).ravel(),minlength=16)
+        if bins.sum()>best:
+            best=bins.sum()
+            mask=sum(1<<j for j,v in enumerate(bins) if v>=best/16)
+            fields=rows[10].split()
+            fields[7]=str((64+i-1)*65536+mask)
+            result[10]=' '.join(fields)
+    return result
+
+
+def measure(scene,api,tiles=None):
     with tempfile.TemporaryDirectory() as folder:
         layers=resident.transport(scene,Path(folder),dict(backend=api,depth=5),48)
         rows=scene.with_suffix('.wfl').read_text().splitlines()
@@ -26,6 +62,10 @@ def measure(scene,api):
                 extra=bonus/draws
                 base=(1-extra)/count
                 print(api,'primary PMF',dominant,base+extra,'others each',base,'observed dominant',picks/draws)
+        if tiles is not None:
+            for key,rgb in layers.items():
+                if key.startswith('light') or key in ('Beauty','transport_direct','transport_indirect'):
+                    tiles[key]=tile_means(rgb)
         return {key:float(rgb.mean(axis=(0,1),dtype=np.float64)@[.2126,.7152,.0722])
                 for key,rgb in layers.items() if key.startswith('light') or key in ('Beauty','transport_direct','transport_indirect')}
 
@@ -66,7 +106,7 @@ def allocation(rows,before,after,budget=4,raw=False):
     return result
 
 
-def main(scene,allocate=False,budget=4,backend=None,raw=False):
+def main(scene,allocate=False,budget=4,backend=None,raw=False,spatial=None,correct=False):
     rows=scene.with_suffix('.wfl').read_text().splitlines()
     original=list(rows)
     lamp=rows[2].split()
@@ -85,13 +125,26 @@ def main(scene,allocate=False,budget=4,backend=None,raw=False):
         try:
             print('api layer unclamped clamped')
             for api in ([backend] if backend else ('dxr','vulkan')):
-                before=measure(clone,api)
-                after=measure(scene,api)
+                pre,post=({}, {}) if spatial else (None,None)
+                before=measure(clone,api,pre)
+                after=measure(scene,api,post)
+                if spatial:
+                    spatial.mkdir(exist_ok=True,parents=True)
+                    with (spatial/(api+'-loss.npz')).open('xb') as stream:
+                        np.savez_compressed(stream,edge=32,**{k:np.stack([pre[k],post[k],pre[k]-post[k]]) for k in pre})
                 for key in before:
                     print(api,key,before[key],after[key],'loss',before[key]-after[key])
-                if allocate:
-                    result=allocation(original,before,after,budget,raw)
-                    dest=scene.with_name(scene.stem+'-adaptive-'+api+'.rt')
+                if allocate or correct:
+                    if correct:
+                        with scene.open() as source:
+                            name,w,h=source.readline().split()
+                        if name!='size':
+                            raise ValueError('Expected Studio size header')
+                        with np.load(spatial/(api+'-loss.npz')) as tiles:
+                            result=spatial_profile(original,tiles,int(w),int(h))
+                    else:
+                        result=allocation(original,before,after,budget,raw)
+                    dest=scene.with_name(scene.stem+('-spatial-' if correct else '-adaptive-')+api+'.rt')
                     with dest.with_suffix('.wfl').open('x') as f:
                         f.write('\n'.join(result)+'\n')
                     with dest.open('xb') as f:
@@ -106,9 +159,13 @@ def main(scene,allocate=False,budget=4,backend=None,raw=False):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('scene',type=Path)
+    parser.add_argument('--spatial',type=Path,help='Save unclamped, clamped and lost linear luminance by light and 32px tile')
     parser.add_argument('--allocate',action='store_true')
     parser.add_argument('--raw-loss',action='store_true',help='Do not discount nearly extinguished lamps')
     parser.add_argument('--budget',type=int,default=4)
     parser.add_argument('--backend',choices=['dxr','vulkan'])
+    parser.add_argument('--correct-spatial',action='store_true',help='Write a sibling scene with bounded partial clamp recovery')
     args=parser.parse_args()
-    main(args.scene.resolve(),args.allocate,args.budget,args.backend,args.raw_loss)
+    if args.correct_spatial and (not args.spatial or args.allocate):
+        parser.error('--correct-spatial requires --spatial and excludes --allocate')
+    main(args.scene.resolve(),args.allocate,args.budget,args.backend,args.raw_loss,args.spatial,args.correct_spatial)
