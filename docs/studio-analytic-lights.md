@@ -1609,3 +1609,86 @@ and [Cycles film](https://github.com/blender/blender/blob/main/intern/cycles/ker
 Independent bounded experiment, no external code imported. Issue heads #52
 and sub1 #22 unchanged (63cb3cd). Source sweep incomplete because
 ingowald/optix7course master returned HTTP 422.
+
+## A fixed lamp versus the current favorite
+
+Rechecked the [Cycles flat distribution](https://github.com/blender/blender/blob/v4.3.0/intern/cycles/scene/light.cpp#L388-L410)
+and [DeCoro et al.](https://gfx.cs.princeton.edu/pubs/DeCoro_2010_DOR/outliers.pdf).
+Outlier rejection after sampling and changing the proposal are different
+operations. No external code was integrated. With explicit lights and mesh
+emission in this tree-off scene, Cycles gives each explicit light 1/10
+conditional on that family (1/20 overall). These are source-derived,
+not instrumented Cycles picks. Studio conditions on lamps and scales
+the direct and indirect caps by the lamp family mass (5.5/3 before
+scaling, in average absolute RGB units).
+
+Corrected the diagnostic: the previous alpha sums tracked a moving
+favorite and were rescaled when effective sample counts varied. Count
+actual primary draws, sum the conditional PMF of the original leader
+(or lamp one for a zero slot), and count selections of that same ID.
+Do not compare the old moving-favorite counter with a fixed-light PMF.
+The RGB film is independent of these counters. Rebuild lightlayers before
+using studio_lamp_energy.py. 48 spp paired transport probe, guided 8x:
+
+|API|clamped draws|predicted / observed lamp 10|unlimited / limited lamp 10 Y|
+|---|---:|---|---|
+|DXR|93166813|.263902 / .263897|.061375 / .00038987|
+|Vulkan|93168734|.263895 / .263890|.061385 / .00039025|
+
+The previous 32 spp Cycles group probe measured .062686 / .00039114.
+These are scene means, not equality at each receiver. Conditional mass
+varies spatially and many selected lamps contribute zero. At a fixed
+receiver with nonnegative contribution x, p min(x/p,C) = min(x,p C).
+Thus correcting the PDF does not preserve a clamped expectation.
+
+### Proposal controls
+
+Use studio_lamp_energy.py SCENE --write-proposal MODE on a window guide
+export. Keeps portal sampling, radiance and source clamps unchanged.
+sun-only removes panel bonuses, indirect-sun also disables the primary
+sun bonus, uniform disables all three. The fractional sun ID is a
+secondary-only flag. Original integral IDs retain their meaning.
+
+Classroom RTX 4070 Ti, 1920x1080, 512 spp, depth 5, 8x glossy proposal.
+Upper right 480x270, raw Y and linear RGB RMSE vs archived 1024 spp
+Cycles (mean .541957), Standard OIDN MAE vs archived 512 spp Cycles.
+Region used only for evaluation. Each pair is DXR / Vulkan.
+
+|mode|Y|RMSE|display MAE|resident ms|
+|---|---|---|---|---|
+|previous guided|.533842/.533834|.219733/.219721|12.57/12.57|5318/4230|
+|sun-only|.533841/.533834|.219732/.219721|12.57/12.57|5390/4248|
+|indirect-sun|.528103/.528096|.233065/.233054|12.67/12.67|5378/4300|
+|uniform|.456555/.456557|.238948/.238949|10.09/10.09|5393/4328|
+
+In this ordered ablation, secondary sun selection accounts for ~93% of
+the change in mean Y from sun-only to uniform. This is not a fraction
+of the total reference error. Matching the discrete proposal alone makes
+the linear comparison worse even when display MAE improves. Retain guided
+sampling. Remaining spatial errors can include visibility, BSDF, emitter
+sampling and filtering. This experiment does not isolate all of them.
+
+### Rare glossy sampling
+
+--studio-boost-gloss-16x uses the same 25% cap and likelihood ratios as
+8x. Twelve packed materials qualified. Lobe selection now draws the fallback
+random variate only if needed. A panel side test precedes the facing PDF.
+Compare the same final binaries with tools/studio_visibility.py base
+--stages (Vulkan --daylight-pso), 3 resident draws, median, 32 x 16 spp,
+excluding loading, pilot, readback, OIDN and file output. One seed.
+
+|API / proposal|ms|linear RMSE|display MAE|bag MAE|leather MAE|
+|---|---:|---:|---:|---:|---:|
+|DXR 8x|5368.45|.11023695|7.03489|4.67838|3.93030|
+|DXR 16x|5386.58|.11023733|7.03314|4.57018|1.91364|
+|Vulkan 8x|4248.45|.11022558|7.03787|4.67659|3.91667|
+|Vulkan 16x|4249.48|.11022580|7.03676|4.56827|1.85000|
+
+Bag (680,420,120,220), small leather detail (748,501,22,10).
+No demonstrated speedup. Retain 16x only as an option: slight full-frame
+linear regression, local display improvement, no evidence of convergence
+across seeds. Cycles 512 spp archived OptiX render-and-write 23.651 s
+is not a resident timing. Tested exported scenes with metadata substitutions
+and verified proposal generation and atlas packing independently.
+Issue heads #52 and sub1 #22 unchanged, sub1 63cb3cd. The source sweep
+still stops at the unavailable ingowald/optix7course master branch.

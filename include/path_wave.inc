@@ -2318,7 +2318,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 float factor=float(samples)/max(1.0,resolved.w);
                 for(uint k=0u;k<=wfLayerCount(size);++k) {
                     uint slot=wfHistory(size,i)+(1u+k)*size;
-                    wfStore(slot,wfLoad(slot)*factor);
+                    F layer=wfLoad(slot);
+                    F scaled=layer*factor;
+                    // Proposal counters count actual draws, not normalized sample equivalents.
+                    if(k>=3u && k<6u && wfLayerCount(size)>=6u) scaled.w=layer.w;
+                    wfStore(slot,scaled);
                 }
                 // The last three alpha lanes hold indirect textured emission.
                 // Direct alpha was scaled above. Leave both guide RGBs untouched.
@@ -3408,17 +3412,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 else
 #endif
                 {
-                    float draw=wfRand(lobeSeed);
+                    float draw;
                     // Random cyclic shift of an odd-stride 256-stratum sequence.
                     // Keep the original mixture probability and throughput.
                     float glossyProbability=metal;
                     if(transmission.z>=1.0 && transmission.x<=-5.0 && metal<.125) {
                         if(transmission.z>=2.0 && metal>0.0)
-                            glossyProbability=min(.25,(transmission.z==3.0 ? 8.0 : 4.0)*metal);
+                            glossyProbability=min(.25,(transmission.z==4.0 ? 16.0 : transmission.z==3.0 ? 8.0 : 4.0)*metal);
                         uint scramble=wfSeed(i)^bounce*0xb5297a4du^(sampleNo>>8u)*0x68e31da4u^0x9216d5d9u;
                         draw=wfRand(scramble)+float((sampleNo*159u)&255u)*(1.0/256.0);
                         draw-=floor(draw);
-                    }
+                    } else draw=wfRand(lobeSeed);
                     finish=draw<glossyProbability ? 3u : 0u;
                     if(glossyProbability!=metal)
                         dielectricWeight=finish==3u ? metal/glossyProbability : (1.0-metal)/(1.0-glossyProbability);
@@ -3991,7 +3995,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     V delta=max(abs(apertureCenter-org)-extent,V(0,0,0));
                                     float r2=dot(extent,extent.yzx);
                                     float nearWindow=r2/max(1e-8,r2+dot(delta,delta));
-                                    bool preferSun=lightCount>=7u && (bounce>0u || (nearWindow>.96 && wfLoad(studioBase+26u).w>0.0));
+                                    // Fractional sun ID reserves the daylight bonus for indirect draws.
+                                    float sun=lightCount>=7u ? wfLoad(studioBase+26u).w : 0.0;
+                                    bool preferSun=lightCount>=7u && (bounce>0u || (nearWindow>.96 && sun>0.0 && sun==floor(sun)));
                                     float slot=bounce==0u ? wfLoad(studioBase+23u).w : 0.0;
                                     // Negative exact 24-bit payload: dominant, local,
                                     // two loss leaders, two 1/64 probability budgets.
@@ -4003,16 +4009,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         uint leader=studioBase+1u+4u*dominant;
                                         F lamp=wfLoad(leader);
                                         V toLamp=lamp.xyz-org;
-                                        V wi=toLamp/sqrt(max(dot(toLamp,toLamp),1e-12));
-                                        float facing=finish==0u ? dot(n,wi) : 3.14159265*wfMixturePdf(n,axis,-d.xyz,wi,tint,finish,rough,guide);
-                                        mass=.09375+.25*clamp(facing,0.0,1.0);
-                                        // Use the flat conditional PMF on the emitting side of
-                                        // shadowless panels. No change to their radiance.
-                                        if(lamp.w==4.0 && dot(cross(wfLoad(leader+1u).xyz,wfLoad(leader+2u).xyz),toLamp)<0.0)
-                                            mass=0.0;
+                                        // Test the side before normalizing or evaluating the BSDF.
+                                        if(lamp.w!=4.0 || dot(cross(wfLoad(leader+1u).xyz,wfLoad(leader+2u).xyz),toLamp)>=0.0) {
+                                            V wi=toLamp/sqrt(max(dot(toLamp,toLamp),1e-12));
+                                            float facing=finish==0u ? dot(n,wi) : 3.14159265*wfMixturePdf(n,axis,-d.xyz,wi,tint,finish,rough,guide);
+                                            mass=.09375+.25*clamp(facing,0.0,1.0);
+                                        }
                                     }
                                     if(preferSun) {
-                                        float sun=wfLoad(studioBase+26u).w;
                                         dominant=uint(max(0.0,sun-1.0));
                                         mass=0.0;
                                         if(sun>0.0 && dominant<lightCount) {
@@ -4102,8 +4106,18 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         F bonus=wfLoad(record+size);
                                         F picks=wfLoad(record+2u*size);
                                         draws.w+=1.0;
-                                        bonus.w+=mass;
-                                        picks.w+=k==dominant ? 1.0 : 0.0;
+                                        // Follow a fixed light even when the local proposal switches.
+                                        uint targetId=uint(max(1.0,floor(slot)))-1u;
+                                        float pmf=(1.0-mass)/float(lightCount)+(targetId==dominant ? mass : 0.0);
+                                        if(plan!=0u && mass<.5 && adapt==0.0 && finish==0u) {
+                                            float pa=float((plan>>16u)&15u)/64.0;
+                                            float pb=float((plan>>20u)&15u)/64.0;
+                                            pmf-=(pa+pb)/float(lightCount);
+                                            if(targetId+1u==clamp((plan>>8u)&15u,1u,lightCount)) pmf+=pa;
+                                            if(targetId+1u==clamp((plan>>12u)&15u,1u,lightCount)) pmf+=pb;
+                                        }
+                                        bonus.w+=pmf*(1.0-adapt)+(targetId==learned ? adapt : 0.0);
+                                        picks.w+=k==targetId ? 1.0 : 0.0;
                                         wfStore(record,draws);
                                         wfStore(record+size,bonus);
                                         wfStore(record+2u*size,picks);

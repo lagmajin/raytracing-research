@@ -215,12 +215,12 @@ float3 wfSurface(float4 a,float3 ray,float3 n,out float3 axis,out uint finish,ou
             extra.r=.75;
         }
         skin=props.b;
-        bool packedMix=m.color.r==.375 || m.color.r==.625 || m.color.r==.875 || m.color.r==.9375;
+        bool packedMix=m.color.r==.375 || m.color.r==.625 || m.color.r==.875 || m.color.r==.9375 || m.color.r==.96875;
         bool painted=packedMix || (extra.r>.999 && extra.g<.001 && (abs(extra.b-.45)<.006 || abs(extra.b-.55)<.006) && skin==0.0);
         if(packedMix) {
             // Use tint and slopes in place, without a round trip via emission.
             transmission.x=-5.0-clamp(extra.r,0.0,1.0);
-            transmission.z=m.color.r==.9375 ? 3.0 : m.color.r==.875 ? 2.0 : m.color.r==.625 ? 1.0 : 0.0;
+            transmission.z=m.color.r==.96875 ? 4.0 : m.color.r==.9375 ? 3.0 : m.color.r==.875 ? 2.0 : m.color.r==.625 ? 1.0 : 0.0;
             extra.r=1.0;
             glow*=0.0;
         } else if(painted) {

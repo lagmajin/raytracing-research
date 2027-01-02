@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/renderer-performance'))
-from studio_lamp_energy import allocation, tile_means, spatial_profile
+from studio_lamp_energy import allocation, tile_means, spatial_profile, proposal_profile
 
 
 def test_allocation():
@@ -40,7 +40,7 @@ def test_allocation():
 
 def test_lobe_weights():
     for p in (1/255,3/255,.08,.12):
-      for factor in (4,8):
+      for factor in (4,8,16):
         q=min(.25,factor*p)
         assert np.isclose(q*(p/q),p)
         assert np.isclose((1-q)*((1-p)/(1-q)),1-p)
@@ -57,7 +57,25 @@ def test_spatial():
     assert rows[10].endswith('-1834')
 
 
+def test_proposals():
+    rows=['10']+[' '.join(['0']*16)]*10
+    def field(i,j,value):
+        f=rows[i].split()
+        f[j]=str(value)
+        rows[i]=' '.join(f)
+    field(3,7,-1831)
+    field(6,11,10+9/256)
+    field(7,7,2)
+    for mode,expected in [('uniform',0),('sun-only',2),('indirect-sun',2.5)]:
+        result=proposal_profile(rows,mode)
+        assert float(result[6].split()[11])==0
+        assert float(result[7].split()[7])==expected
+        assert rows[:6]==result[:6] and rows[8:]==result[8:]
+    assert float(rows[6].split()[11])==10+9/256
+
+
 if __name__=='__main__':
+    test_proposals()
     test_spatial()
     test_allocation()
     test_lobe_weights()

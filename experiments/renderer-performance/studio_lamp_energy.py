@@ -57,11 +57,10 @@ def measure(scene,api,tiles=None):
             stack=np.memmap(Path(folder)/'transport.pfm.layers',dtype='<f4',mode='r',shape=(count+3,h,w,4))
             draws,bonus,picks=stack[3:6,:,:,3].sum(axis=(1,2),dtype=np.float64)
             del stack
-            dominant=int(float(rows[6].split()[11]))
-            if draws>0 and 1<=dominant<=count and float(rows[6].split()[11])==dominant:
-                extra=bonus/draws
-                base=(1-extra)/count
-                print(api,'primary PMF',dominant,base+extra,'others each',base,'observed dominant',picks/draws)
+            slot=float(rows[6].split()[11])
+            dominant=max(1,int(slot) if slot>=0 else int(-slot)&15)
+            if draws>0 and dominant<=count:
+                print(api,'primary PMF',dominant,bonus/draws,'observed',picks/draws,'draws',draws)
         if tiles is not None:
             for key,rgb in layers.items():
                 if key.startswith('light') or key in ('Beauty','transport_direct','transport_indirect'):
@@ -104,6 +103,44 @@ def allocation(rows,before,after,budget=4,raw=False):
     result=list(rows)
     result[6]=' '.join(fields)
     return result
+
+
+def proposal_profile(rows,mode):
+    """Ablate discrete lamp bonuses independently of emitter sampling and clamp."""
+    if mode not in ('sun-only','indirect-sun','uniform'):
+        raise ValueError('Unknown proposal')
+    count=int(rows[0].split()[0])
+    if count<7 or float(rows[3].split()[7])!=-1831:
+        raise ValueError('Expected Studio daylight guide with at least seven lights')
+    result=list(rows)
+    primary=rows[6].split()
+    sky=rows[7].split()
+    index=float(sky[7])
+    if not index.is_integer() or not 0<=index<=count:
+        raise ValueError('Expected original sun ID')
+    primary[11]='0'
+    if mode=='uniform':
+        sky[7]='0'
+    elif mode=='indirect-sun' and index:
+        sky[7]=str(index+.5)
+    result[6]=' '.join(primary)
+    result[7]=' '.join(sky)
+    return result
+
+
+def write_probe(scene,mode):
+    rows=proposal_profile(scene.with_suffix('.wfl').read_text().splitlines(),mode)
+    dest=scene.with_name(scene.stem+'-'+mode+'.rt')
+    side=dest.with_suffix('.wfl')
+    with side.open('x') as f:
+        f.write('\n'.join(rows)+'\n')
+    try:
+        with dest.open('xb') as f:
+            f.write(scene.read_bytes())
+    except Exception:
+        side.unlink()
+        raise
+    print(dest)
 
 
 def main(scene,allocate=False,budget=4,backend=None,raw=False,spatial=None,correct=False):
@@ -165,7 +202,14 @@ if __name__=='__main__':
     parser.add_argument('--budget',type=int,default=4)
     parser.add_argument('--backend',choices=['dxr','vulkan'])
     parser.add_argument('--correct-spatial',action='store_true',help='Write a sibling scene with bounded partial clamp recovery')
+    parser.add_argument('--write-proposal',choices=['sun-only','indirect-sun','uniform'],
+                        help='Only write a sibling scene with the specified daylight proposal')
     args=parser.parse_args()
+    if args.write_proposal:
+        if args.allocate or args.correct_spatial or args.spatial or args.backend or args.raw_loss:
+            parser.error('Use --write-proposal separately from measurement')
+        write_probe(args.scene.resolve(),args.write_proposal)
+        sys.exit(0)
     if args.correct_spatial and (not args.spatial or args.allocate):
         parser.error('--correct-spatial requires --spatial and excludes --allocate')
     main(args.scene.resolve(),args.allocate,args.budget,args.backend,args.raw_loss,args.spatial,args.correct_spatial)

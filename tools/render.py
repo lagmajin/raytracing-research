@@ -368,6 +368,7 @@ def main():
     p.add_argument('--studio-ggx-mix-bump',action='store_true',help='Experimental GGX mix bump with floating-point weights')
     p.add_argument('--studio-local-panel',action='store_true',help='Use proximity-weighted area light proposals with the Studio window guide')
     p.add_argument('--studio-pack-attributes',action='store_true',help='Preclassify Studio maps and pack roughness or tint alongside normals')
+    p.add_argument('--studio-boost-gloss-16x',action='store_true',help='Use 16x rare glossy proposals capped at 25%%')
     p.add_argument('--studio-boost-gloss-8x',action='store_true',help='Use 8x rare glossy proposals capped at 25%%')
     p.add_argument('--studio-boost-gloss',action='store_true',help='Oversample rare packed Beckmann lobes with likelihood compensation')
     p.add_argument('--studio-stratify-gloss',action='store_true',help='Stratify sparse packed Beckmann draws')
@@ -418,9 +419,9 @@ def main():
         p.error('--studio-film-filter requires Blender input and --studio-analytic-lights')
     if a.studio_local_panel and not a.studio_window_guide:
         p.error('--studio-local-panel requires --studio-window-guide')
-    if a.studio_boost_gloss and a.studio_boost_gloss_8x:
+    if sum((a.studio_boost_gloss,a.studio_boost_gloss_8x,a.studio_boost_gloss_16x))>1:
         p.error("Select only one gloss boost")
-    if (a.studio_boost_gloss or a.studio_boost_gloss_8x) and not a.studio_stratify_gloss:
+    if (a.studio_boost_gloss or a.studio_boost_gloss_8x or a.studio_boost_gloss_16x) and not a.studio_stratify_gloss:
         p.error('--studio-boost-gloss requires --studio-stratify-gloss')
     if a.studio_stratify_gloss and not a.studio_pack_attributes:
         p.error('--studio-stratify-gloss requires --studio-pack-attributes')
@@ -489,7 +490,7 @@ def main():
                           emissive_surfaces=a.studio_emissive_surfaces, sample_clamp=a.studio_sample_clamp,
                           window_guide=a.studio_window_guide,layered_color=a.studio_layered_color,
                           layered_detail=a.studio_layered_detail,film_filter=a.studio_film_filter,
-                          boost_gloss=8 if a.studio_boost_gloss_8x else a.studio_boost_gloss,local_panel=a.studio_local_panel,pack_attributes=a.studio_pack_attributes,stratify_gloss=a.studio_stratify_gloss,
+                          boost_gloss=16 if a.studio_boost_gloss_16x else 8 if a.studio_boost_gloss_8x else a.studio_boost_gloss,local_panel=a.studio_local_panel,pack_attributes=a.studio_pack_attributes,stratify_gloss=a.studio_stratify_gloss,
                           ggx_mix_bump=a.studio_ggx_mix_bump,constant_tiles=a.studio_constant_tiles,
                           share_maps=a.studio_share_maps,filter_displaced_color=a.studio_filter_displaced_color)
         a.scene=prepare(a,Path(folder))

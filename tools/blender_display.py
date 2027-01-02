@@ -35,7 +35,7 @@ def export_studio(blend, dest, size=None, *, analytic_lights=False, emissive_sur
     if pack_attributes:
         flags.append('--studio-pack-attributes')
     if boost_gloss:
-        flags.append('--studio-boost-gloss-8x' if boost_gloss==8 else '--studio-boost-gloss')
+        flags.append(f'--studio-boost-gloss-{boost_gloss}x' if boost_gloss in (8,16) else '--studio-boost-gloss')
     if stratify_gloss:
         flags.append('--studio-stratify-gloss')
     if ggx_mix_bump:
